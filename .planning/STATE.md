@@ -6,9 +6,9 @@ current_phase_name: Klassorganisation
 current_plan: "Elevmottagande installerat på 3012 för användarprov med rektorsuppdrag och syntetisk kull."
 status: in_progress
 stopped_at: "Elevmottagandets klassfördelning, timplanslänk och studieplansberedning verifierade och tillgängliga för lokalt användarprov."
-last_updated: "2026-11-27"
-last_activity: 2026-11-27
-last_activity_desc: "Första klassfördelning för rektor installerad på 3012. Provkullen har 48 oklassade, skolplacerade Gy25-elever."
+last_updated: "2026-11-30"
+last_activity: 2026-11-30
+last_activity_desc: "Inloggat rektorsprov på 3012 sparade två första klasstillhörigheter, klassens timplanskoppling och två första studieplansutkast."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: cb30bf193039039f8bdd4ebedfa7767861760225
 elevmottagande_rektor_migration: "20261127152000"
