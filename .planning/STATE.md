@@ -3,12 +3,12 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "05.3"
 current_phase_name: Klassorganisation
-current_plan: "Elevmottagande installerat på 3012 för användarprov med rektorsuppdrag och syntetisk kull."
+current_plan: "Avvikande svenskgrupp kan följas upp från elevkortet i skyddad provkandidat."
 status: in_progress
-stopped_at: "Elevmottagandets klassfördelning, timplanslänk och studieplansberedning verifierade och tillgängliga för lokalt användarprov."
+stopped_at: "Svenskgruppens uppföljning verifierad separat. Lokal installation förutsätter en källbas som bevarar redan installerade schemavägar på 3012."
 last_updated: "2026-11-30"
 last_activity: 2026-11-30
-last_activity_desc: "Inloggat rektorsprov på 3012 sparade två första klasstillhörigheter, klassens timplanskoppling och två första studieplansutkast."
+last_activity_desc: "Avvikande svenskgrupp visas med medlemskapets period och en riktad dialog på elevkortet."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: cb30bf193039039f8bdd4ebedfa7767861760225
 elevmottagande_rektor_migration: "20261127152000"

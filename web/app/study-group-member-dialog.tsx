@@ -16,6 +16,7 @@ export type StudyGroupMemberDialogProps = {
   target: StudyGroupMemberTarget;
   canEdit: boolean;
   returnTo?: string;
+  returnLabel?: string;
   returnFocus?: HTMLElement | null;
   onClose: () => void;
   onChanged: () => void | Promise<void>;
@@ -36,7 +37,7 @@ export default function StudyGroupMemberDialog(props: StudyGroupMemberDialogProp
   return <MembershipDialog key={`${unitId}/${schoolYear}/${groupId}/${membershipId}/${pupilId}/${on}`} {...props} />;
 }
 
-function MembershipDialog({ target, canEdit, returnTo, returnFocus, onClose, onChanged, onSessionLost }: StudyGroupMemberDialogProps) {
+function MembershipDialog({ target, canEdit, returnTo, returnLabel = 'Tillbaka till studieplanen', returnFocus, onClose, onChanged, onSessionLost }: StudyGroupMemberDialogProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const failure = useRef<HTMLParagraphElement>(null);
   const writing = useRef(false);
@@ -132,7 +133,7 @@ function MembershipDialog({ target, canEdit, returnTo, returnFocus, onClose, onC
         {editable && <Button type="button" disabled={controlsLocked || !future && (lastOn < member.startsOn || lastOn >= member.endsOn)} onClick={submit}>
           {future ? 'Ta bort kommande medlemskap' : 'Avsluta medlemskapet'}
         </Button>}
-        <Button type="button" variant="outline" disabled={busy || !!pending} onClick={close}>Tillbaka till studieplanen</Button>
+        <Button type="button" variant="outline" disabled={busy || !!pending} onClick={close}>{returnLabel}</Button>
       </div>
     </DialogContent>
   </Dialog>;

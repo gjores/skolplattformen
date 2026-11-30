@@ -157,7 +157,8 @@ export default function PupilSwedishSubject({ unitId, pupilId, placementId, on, 
     {saved && <output className="text-sm">Svenskämnet har sparats.</output>}
     {mfa ? <MfaStepUpNotice message="Verifiera med engångskod för att spara svenskämnet." returnTo={returnTo} /> : error && <p role="alert" className="validation-warning">{error}</p>}
     {pending && <Button type="button" variant="outline" disabled={busy} onClick={() => void save(pending)}>Kontrollera sparandet</Button>}
-    {target && <StudyGroupMemberDialog target={target} canEdit={!disabled} returnTo={returnTo} returnFocus={groupTrigger}
+    {target && <StudyGroupMemberDialog target={target} canEdit={!disabled} returnTo={returnTo}
+      returnLabel={onOpenGroups ? 'Tillbaka till Elevmottagande' : undefined} returnFocus={groupTrigger}
       onSessionLost={onSessionLost} onClose={() => { setTarget(null); setGroupTrigger(null); }} onChanged={() => {
         setGroupTrigger(subjectHeading.current);
         setRevision(value => value + 1);
