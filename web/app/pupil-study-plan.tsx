@@ -4,7 +4,10 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react
 import { ChevronDown, Pencil } from 'lucide-react';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { api, ApiError } from '@/lib/server-client.ts';
 import {
@@ -18,6 +21,7 @@ import {
 import MfaStepUpNotice from './mfa-step-up';
 import PupilStudyPlanImpact from './pupil-study-plan-impact';
 import PupilSwedishSubject, { type IntakeStudyRow } from './pupil-swedish-subject';
+import { StudyPlanBatchDialog, type StudyPlanBatchRow } from './pupil-study-plan-batch';
 import {
   parseStudyPlanPeriodEdit, studyPlanPeriodValues, StudyPlanActualForm, StudyPlanDecisionForm, StudyPlanEditor,
   StudyPlanPeriodFields, type StudyPlanPeriodEdit,
@@ -114,34 +118,164 @@ function IssueList({ issues, snapshot, onEdit }: { issues: StudyPlanIssue[]; sna
   </div>;
 }
 
-function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, placementStartsOn, canEdit, disabled, onPending, onSave, onActual }: {
+const levelStatusOptions = [
+  ['follow_up', 'Med uppföljningsbehov'], ['scheduled_now', 'Med schemapass just nu'], ['unknown', 'Okänt studieförlopp'],
+  ['upcoming', 'Kommande studier'], ['started', 'Påbörjade studier'], ['completed', 'Avslutade studier'], ['interrupted', 'Avbrutna studier'],
+  ['reduced', 'Reducerade nivåer'], ['eligibility_opt_out', 'Nivåer med behörighetsbortval'], ['replaced', 'Ersatta nivåer'],
+] as const;
+const levelSortOptions = {
+  plan: 'Studieplanens ordning', level: 'Ämnesnivå', plannedStart: 'Planerad start', plannedEnd: 'Planerat slut',
+  actualStart: 'Faktisk start', actualEnd: 'Faktiskt slut', status: 'Status',
+} as const;
+type LevelSort = keyof typeof levelSortOptions;
+const levelHeadings: readonly [string, readonly LevelSort[]][] = [
+  ['Ämnesnivå', ['level']], ['Planerad period', ['plannedStart', 'plannedEnd']], ['Faktisk start', ['actualStart']],
+  ['Faktiskt slut', ['actualEnd']], ['Status', ['status']], ['Detaljer', []],
+];
+const levelCollator = new Intl.Collator('sv-SE', { numeric: true });
+const levelSelectClass = 'w-full min-w-0 [&>select]:min-h-[var(--control-height)] [&>select]:text-base sm:[&>select]:text-sm';
+
+function levelTerm(date: NonNullable<PlannedStudyDate>) {
+  if (date.kind === 'term') return date.schoolYear * 2 + (date.term === 'VT' ? 1 : 0);
+  const year = Number(date.date.slice(0, 4));
+  return year * 2 - (date.date.slice(5, 7) < '07' ? 1 : 0);
+}
+
+function levelTermLabel(ordinal: number) {
+  const spring = ordinal % 2 === 1;
+  return `${spring ? 'VT' : 'HT'} ${Math.floor(ordinal / 2) + (spring ? 1 : 0)}`;
+}
+
+function sortablePlannedDate(date: PlannedStudyDate, edge: 'start' | 'end', calendar: readonly StudyPlanCalendarYear[]) {
+  if (!date || date.kind === 'day') return date?.date ?? null;
+  const year = calendar.find(item => item.schoolYear === date.schoolYear);
+  if (date.term === 'HT') return edge === 'start' ? year?.htStart ?? `${date.schoolYear}-07-01` : year?.htEnd ?? `${date.schoolYear}-12-31`;
+  return edge === 'start' ? year?.vtStart ?? `${date.schoolYear + 1}-01-01` : year?.vtEnd ?? `${date.schoolYear + 1}-06-30`;
+}
+
+function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, placementStartsOn, placementEndsOn, canEdit, disabled, onPending, onSave, onActual }: {
   snapshot: StudyPlanSnapshot; calendar: readonly StudyPlanCalendarYear[]; suggestions: readonly StudyPlanDateEdit[];
   schedule: readonly StudyPlanScheduleItem[];
-  on: string; today: string; placementStartsOn: string; canEdit: boolean; disabled: boolean;
+  on: string; today: string; placementStartsOn: string; placementEndsOn?: string | null; canEdit: boolean; disabled: boolean;
   onPending: (pending: boolean) => void;
   onSave: (dates: StudyPlanDateEdit[]) => void;
   onActual: (payload: Extract<StudyPlanCommand, { action: 'record_actual' }>['payload']) => void;
 }) {
   const id = useId();
-  const [followUpOnly, setFollowUpOnly] = useState(false);
+  const [batchTrigger, setBatchTrigger] = useState<HTMLButtonElement | null>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const [revision, setRevision] = useState(snapshot.revision);
+  const [search, setSearch] = useState('');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterTerm, setFilterTerm] = useState('all');
+  const [sort, setSort] = useState<LevelSort>('plan');
+  const [descending, setDescending] = useState(false);
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [batchRows, setBatchRows] = useState<StudyPlanBatchRow[] | null>(null);
   const [openPeriods, setOpenPeriods] = useState<Set<string>>(() => new Set());
   const [openRow, setOpenRow] = useState<{ key: string; mode: 'details' | 'confirm-start' } | null>(null);
   const [periods, setPeriods] = useState<Record<string, StudyPlanPeriodEdit>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  if (revision !== snapshot.revision) {
+    setRevision(snapshot.revision);
+    setSelected(new Set()); setSelectedOnly(false); setBatchRows(null);
+    setOpenPeriods(new Set()); setOpenRow(null); setPeriods({}); setFormError(null);
+  }
   const { levels, decisions } = snapshot.content;
-  const rows = levels.flatMap(level => level.attempts.map((attempt, index) => ({
-    level, attempt, key: level.id + '-' + attempt.id,
-    label: level.label + (level.attempts.length > 1 ? ` · Försök ${index + 1}` : ''),
-    status: studyAttemptStatus(attempt, on, decisions, level.id),
-    decisions: decisions.filter(decision => decision.levelIds.includes(level.id) || decision.replacementLevelIds.includes(level.id)),
-  })));
   const pending = Object.keys(periods).length;
-  const followUp = rows.filter(row => row.status.needsFollowUp).length;
   const suggested = new Map(suggestions.flatMap(suggestion => {
     const key = suggestion.levelId + '-' + suggestion.attemptId;
     return periods[key] ? [] : [[key, suggestion] as const];
   }));
   const scheduleByAttempt = new Map(schedule.map(item => [item.levelId + '-' + item.attemptId, item]));
+  const rows = levels.flatMap(level => level.attempts.map((attempt, index) => {
+    const key = level.id + '-' + attempt.id;
+    const label = level.label + (level.attempts.length > 1 ? ` · Försök ${index + 1}` : '');
+    const status = studyAttemptStatus(attempt, on, decisions, level.id);
+    const relevant = decisions.filter(decision => decision.levelIds.includes(level.id) || decision.replacementLevelIds.includes(level.id));
+    const inactiveDecisions = relevant.filter(decision => decision.levelIds.includes(level.id) && studyDecisionEffective(decision, on)
+      && (decision.kind === 'eligibility_opt_out' || decision.kind === 'replaced'));
+    const active = !status.reduced && inactiveDecisions.length === 0 && status.progress !== 'completed' && status.progress !== 'interrupted';
+    const timetable = active ? scheduleByAttempt.get(key) : undefined;
+    const firstPassOn = timetable?.firstPassOn;
+    const canConfirmStart = canEdit && on === today && placementStartsOn <= today && !attempt.actual.start && !attempt.actual.end
+      && active && (plannedStartHasPassed(attempt.plannedStart, today, calendar) || (!!firstPassOn && firstPassOn <= today));
+    const actualStart = attempt.actual.start && attempt.actual.start.on <= on ? attempt.actual.start : null;
+    const actualEnd = attempt.actual.end && attempt.actual.end.on <= on ? attempt.actual.end : null;
+    const termStart = attempt.plannedStart ?? attempt.plannedEnd, termEnd = attempt.plannedEnd ?? attempt.plannedStart;
+    const termRange = termStart && termEnd ? [levelTerm(termStart), levelTerm(termEnd)] as const : null;
+    const statuses: string[] = [status.reduced ? 'reduced' : status.progress, ...inactiveDecisions.map(decision => decision.kind)];
+    if (status.needsFollowUp) statuses.push('follow_up');
+    if (timetable?.scheduledNow) statuses.push('scheduled_now');
+    return { level, attempt, key, label, status, statuses, relevant, inactiveDecisions, timetable, firstPassOn, canConfirmStart,
+      actualStart, actualEnd, termRange, suggestion: suggested.get(key) };
+  }));
+  const followUp = rows.filter(row => row.status.needsFollowUp).length;
+  const termChoices = new Set<number>();
+  const termRanges = rows.flatMap(({ termRange }) => termRange ? [termRange] : []).sort(([first], [last]) => first - last);
+  let lastOfferedTerm = 0;
+  for (const [from, to] of termRanges) {
+    for (let term = Math.max(from, lastOfferedTerm + 1); term <= to; term++) termChoices.add(term);
+    lastOfferedTerm = Math.max(lastOfferedTerm, to);
+  }
+  // Keep a chosen period visible in the control if a save removed the last matching row.
+  if (filterTerm.startsWith('year:')) termChoices.add(Number(filterTerm.slice(5)) * 2);
+  else if (/^\d+$/u.test(filterTerm)) termChoices.add(Number(filterTerm));
+  const terms = [...termChoices].sort((first, last) => first - last);
+  const schoolYears = [...new Set(terms.map(term => Math.floor(term / 2)))];
+  const searchWords = search.trim().toLocaleLowerCase('sv-SE').split(/\s+/u).filter(Boolean);
+  const isFiltered = searchWords.length > 0 || filterStatus !== 'all' || filterTerm !== 'all' || selectedOnly;
+  const visibleRows = rows.filter(row => {
+    const name = `${row.label} ${row.level.itemCode} ${row.level.subjectCode ?? ''}`.toLocaleLowerCase('sv-SE');
+    if (!searchWords.every(word => name.includes(word)) || (selectedOnly && !selected.has(row.key))) return false;
+    if (filterStatus !== 'all' && !row.statuses.includes(filterStatus)) return false;
+    if (filterTerm === 'all') return true;
+    if (filterTerm === 'missing') return !row.termRange;
+    const isYear = filterTerm.startsWith('year:');
+    const first = isYear ? Number(filterTerm.slice(5)) * 2 : Number(filterTerm);
+    const last = isYear ? first + 1 : first;
+    return !!row.termRange && row.termRange[0] <= last && row.termRange[1] >= first;
+  });
+  if (sort !== 'plan') {
+    const value = (row: (typeof rows)[number]): string | null => {
+      switch (sort) {
+        case 'level': return row.label;
+        case 'plannedStart': return sortablePlannedDate(row.attempt.plannedStart, 'start', calendar);
+        case 'plannedEnd': return sortablePlannedDate(row.attempt.plannedEnd, 'end', calendar);
+        case 'actualStart': return row.actualStart?.on ?? null;
+        case 'actualEnd': return row.actualEnd?.on ?? null;
+        case 'status': return row.status.reduced ? 'Reducerad' : progressLabels[row.status.progress];
+        default: return null;
+      }
+    };
+    visibleRows.sort((left, right) => {
+      const a = value(left), b = value(right);
+      if (a === null || b === null) return Number(a === null) - Number(b === null);
+      return (descending ? -1 : 1) * levelCollator.compare(a, b);
+    });
+  }
+  const selectedRows = rows.filter(row => selected.has(row.key));
+  const visibleMarked = visibleRows.filter(row => selected.has(row.key)).length;
+  const hiddenMarked = selectedRows.length - visibleMarked;
+  const allVisibleMarked = visibleRows.length > 0 && visibleMarked === visibleRows.length;
+  const visibleSuggestions = visibleRows.flatMap(row => row.suggestion ? [[row.key, row.suggestion] as const] : []);
+
+  function clearFilters() {
+    setSearch(''); setFilterStatus('all'); setFilterTerm('all'); setSelectedOnly(false);
+  }
+
+  function markVisible() {
+    setSelected(previous => {
+      const next = new Set(previous);
+      for (const row of visibleRows) {
+        if (allVisibleMarked) next.delete(row.key);
+        else next.add(row.key);
+      }
+      return next;
+    });
+    if (selectedOnly && allVisibleMarked) setSelectedOnly(false);
+  }
 
   function save() {
     const dates: StudyPlanDateEdit[] = [];
@@ -153,7 +287,8 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
         dates.push({ levelId: level.id, attemptId: attempt.id, ...parseStudyPlanPeriodEdit(value) });
       } catch {
         setFormError(`Kontrollera perioden för ${label}. Välj ett giltigt datum eller en termin. Starten ska ligga före eller på slutdagen.`);
-        setFollowUpOnly(false);
+        clearFilters();
+        setOpenPeriods(previous => new Set(previous).add(key));
         requestAnimationFrame(() => document.getElementById(id + '-' + key)?.querySelector('select')?.focus());
         return;
       }
@@ -172,44 +307,86 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
     if (!entries.length) return;
     setPeriods(previous => ({ ...previous, ...Object.fromEntries(entries) }));
     setFormError(null);
-    setFollowUpOnly(false);
     onPending(true);
   }
 
   return <section className="study-plan-levels @container/study-plan grid min-w-0 gap-3" aria-labelledby={id + '-heading'}>
     <h3 className="font-semibold" id={id + '-heading'}>Ämnesnivåer och gymnasiearbete</h3>
+    <div className="grid min-w-0 gap-2 @sm/study-plan:grid-cols-2 @4xl/study-plan:grid-cols-4">
+      <div className="grid min-w-0 gap-1">
+        <Label htmlFor={id + '-search'}>Sök nivåer</Label>
+        <Input id={id + '-search'} type="search" value={search} className="min-h-[var(--control-height)] min-w-0 text-base sm:text-sm"
+          onChange={event => { setSearch(event.target.value); setSelectedOnly(false); }} />
+      </div>
+      <div className="grid min-w-0 gap-1">
+        <Label htmlFor={id + '-status'}>Status</Label>
+        <NativeSelect id={id + '-status'} className={levelSelectClass} value={filterStatus}
+          onChange={event => { setFilterStatus(event.target.value); setSelectedOnly(false); }}>
+          <NativeSelectOption value="all">Alla statusar</NativeSelectOption>
+          {levelStatusOptions.map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
+        </NativeSelect>
+      </div>
+      <div className="grid min-w-0 gap-1">
+        <Label htmlFor={id + '-term'}>Planerad termin eller läsår</Label>
+        <NativeSelect id={id + '-term'} className={levelSelectClass} value={filterTerm}
+          onChange={event => { setFilterTerm(event.target.value); setSelectedOnly(false); }}>
+          <NativeSelectOption value="all">Alla perioder</NativeSelectOption>
+          <NativeSelectOption value="missing">Saknar planerad period</NativeSelectOption>
+          {schoolYears.map(year => <NativeSelectOption key={year} value={'year:' + year}>Läsår {year}/{String(year + 1).slice(-2)}</NativeSelectOption>)}
+          {terms.map(term => <NativeSelectOption key={term} value={term}>{levelTermLabel(term)}</NativeSelectOption>)}
+        </NativeSelect>
+      </div>
+      <div className="grid min-w-0 gap-1">
+        <Label htmlFor={id + '-sort'}>Sortera nivåer</Label>
+        <NativeSelect id={id + '-sort'} className={levelSelectClass} value={sort} onChange={event => { setSort(event.target.value as LevelSort); setDescending(false); }}>
+          {Object.entries(levelSortOptions).map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
+        </NativeSelect>
+      </div>
+    </div>
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant={followUpOnly ? 'outline' : 'secondary'} aria-pressed={!followUpOnly} onClick={() => setFollowUpOnly(false)}>Alla nivåer</Button>
-      <Button variant={followUpOnly ? 'secondary' : 'outline'} aria-pressed={followUpOnly} onClick={() => setFollowUpOnly(true)}>
+      <Button variant={isFiltered ? 'outline' : 'secondary'} aria-pressed={!isFiltered} onClick={clearFilters}>Alla nivåer</Button>
+      <Button variant={filterStatus === 'follow_up' ? 'secondary' : 'outline'} aria-pressed={filterStatus === 'follow_up'}
+        onClick={() => { setFilterStatus('follow_up'); setSelectedOnly(false); }}>
         Behöver följas upp <span className="tabular-nums" aria-hidden="true">{followUp}</span>
       </Button>
-      {canEdit && suggested.size > 1 && <Button variant="outline" disabled={disabled}
-        onClick={() => applyPeriods([...suggested].map(([key, value]) => [key, studyPlanPeriodValues(value)]))}>Använd datumförslag</Button>}
+      {sort !== 'plan' && <Button variant={descending ? 'secondary' : 'outline'} aria-pressed={descending}
+        onClick={() => setDescending(value => !value)}>Fallande</Button>}
+      {canEdit && visibleSuggestions.length > 1 && <Button variant="outline" disabled={disabled}
+        onClick={() => applyPeriods(visibleSuggestions.map(([key, value]) => [key, studyPlanPeriodValues(value)]))}>
+        {isFiltered ? 'Använd visade datumförslag' : 'Använd datumförslag'}</Button>}
+      {isFiltered && <output className="text-sm text-muted-foreground">{visibleRows.length} av {rows.length} rader visas</output>}
     </div>
+    {canEdit && <fieldset className="min-w-0 rounded-lg border border-border bg-muted/30 p-2">
+      <legend className="sr-only">Markera rader</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" disabled={disabled || !visibleRows.length} onClick={markVisible}>
+          {allVisibleMarked ? 'Avmarkera visade rader' : 'Markera visade rader'}</Button>
+        {!!selectedRows.length && <>
+          <output className="text-sm">{selectedRows.length} {selectedRows.length === 1 ? 'markerad rad' : 'markerade rader'}
+            {hiddenMarked > 0 ? ` · ${hiddenMarked} utanför filtret` : ''}</output>
+          {hiddenMarked > 0 && <Button variant="ghost" disabled={disabled} onClick={() => { clearFilters(); setSelectedOnly(true); }}>Visa markerade</Button>}
+          <Button variant="ghost" disabled={disabled} onClick={() => { setSelected(new Set()); setSelectedOnly(false); }}>Rensa markering</Button>
+          <Button ref={setBatchTrigger} disabled={disabled || pending > 0} onClick={() => setBatchRows(selectedRows)}>Ändra markerade</Button>
+          {pending > 0 && <small className="text-muted-foreground">Spara eller avbryt de osparade datumen innan du ändrar markerade rader.</small>}
+        </>}
+      </div>
+    </fieldset>}
     <Table className="study-plan-table" {...studyTableRoles.table} aria-labelledby={id + '-heading'}>
       <TableHeader {...studyTableRoles.group}>
         <TableRow {...studyTableRoles.row}>
-          {['Ämnesnivå', 'Planerad period', 'Faktisk start', 'Faktiskt slut', 'Status', 'Detaljer'].map(label =>
-            <TableHead key={label} {...studyTableRoles.column} scope="col" className="whitespace-normal">{label}</TableHead>)}
+          {levelHeadings.map(([label, keys]) =>
+            <TableHead key={label} {...studyTableRoles.column} scope="col" aria-sort={keys.includes(sort) ? descending ? 'descending' : 'ascending' : undefined}
+              className="whitespace-normal">{label}</TableHead>)}
         </TableRow>
       </TableHeader>
       <TableBody {...studyTableRoles.group}>
-        {rows.filter(row => !followUpOnly || row.status.needsFollowUp).map(({ level, attempt, key, label, status, decisions: relevant }) => {
+        {visibleRows.map(({ level, attempt, key, label, status, relevant, inactiveDecisions, timetable, firstPassOn, canConfirmStart, actualStart, actualEnd, suggestion }) => {
           const editId = id + '-' + key;
           const rowDetails = editId + '-details';
           const editing = canEdit && openPeriods.has(key);
-          const actualStart = attempt.actual.start && attempt.actual.start.on <= on ? attempt.actual.start : null;
-          const actualEnd = attempt.actual.end && attempt.actual.end.on <= on ? attempt.actual.end : null;
           const pendingPeriod = periods[key] && !openPeriods.has(key) ? parseStudyPlanPeriodEdit(periods[key]) : null;
           const period = pendingPeriod ? periodLabel(pendingPeriod.plannedStart, pendingPeriod.plannedEnd)
             : periodLabel(attempt.plannedStart, attempt.plannedEnd);
-          const suggestion = suggested.get(key);
-          const inactiveDecisions = relevant.filter(decision => decision.levelIds.includes(level.id) && studyDecisionEffective(decision, on)
-            && (decision.kind === 'eligibility_opt_out' || decision.kind === 'replaced'));
-          const active = !status.reduced && inactiveDecisions.length === 0
-            && status.progress !== 'completed' && status.progress !== 'interrupted';
-          const timetable = active ? scheduleByAttempt.get(key) : undefined;
-          const firstPassOn = timetable?.firstPassOn;
           const displayedPeriod = periods[key] ?? studyPlanPeriodValues(attempt);
           const alreadyUsesFirstPass = displayedPeriod.start.precision === 'day' && displayedPeriod.start.day === firstPassOn;
           let proposedPeriod: StudyPlanPeriodEdit | null = null;
@@ -220,8 +397,6 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
               proposedPeriod = proposed;
             } catch { /* Låt personalen ändra det planerade slutet innan förslaget används. */ }
           }
-          const canConfirmStart = canEdit && on === today && placementStartsOn <= today && !attempt.actual.start && !attempt.actual.end
-            && active && (plannedStartHasPassed(attempt.plannedStart, today, calendar) || (!!firstPassOn && firstPassOn <= today));
           const showDetails = openRow?.key === key && openRow.mode === 'details';
           const showStart = canConfirmStart && openRow?.key === key && openRow.mode === 'confirm-start';
           const periodButtonId = editId + '-period';
@@ -230,8 +405,21 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
           return <Fragment key={key}>
             <TableRow {...studyTableRoles.row} className="study-plan-level align-top">
               <th scope="row" {...studyTableRoles.header} className="px-2 py-3 text-left font-medium wrap-anywhere">
-                {label}
-                <span className="block text-xs font-normal text-muted-foreground">{level.itemCode} · {level.points} p</span>
+                <div className="flex min-w-0 items-start gap-2">
+                  {canEdit && <span className="flex min-h-[var(--control-height)] min-w-8 shrink-0 items-start justify-center pt-1">
+                    <Checkbox aria-label={'Markera ' + label} checked={selected.has(key)} disabled={disabled} onCheckedChange={checked => {
+                      setSelected(previous => {
+                        const next = new Set(previous);
+                        if (checked) next.add(key); else next.delete(key);
+                        return next;
+                      });
+                      if (selectedOnly && !checked && selected.size === 1) setSelectedOnly(false);
+                    }} />
+                  </span>}
+                  <div className="min-w-0">{label}
+                    <span className="block text-xs font-normal text-muted-foreground">{level.itemCode} · {level.points} p</span>
+                  </div>
+                </div>
               </th>
               <TableCell {...studyTableRoles.cell} data-label="Planerad period" className="study-plan-period whitespace-normal align-top">
                 {editing ? <div id={editId}><StudyPlanPeriodFields value={periods[key] ?? studyPlanPeriodValues(attempt)}
@@ -331,13 +519,20 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
         })}
       </TableBody>
     </Table>
-    {followUpOnly && followUp === 0 && <p className="empty-state">Inga nivåer behöver följas upp.</p>}
+    {!visibleRows.length && <p className="empty-state">{filterStatus === 'follow_up' && followUp === 0 ? 'Inga nivåer behöver följas upp.' : 'Inga rader matchar filtret.'}</p>}
     {formError && <p role="alert" className="validation-warning">{formError}</p>}
     {(openPeriods.size > 0 || pending > 0) && <div className="study-plan-save flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2">
-      <Button disabled={disabled || pending === 0} onClick={save}>Spara ändringar</Button>
+      <Button ref={saveButton} disabled={disabled || pending === 0} onClick={save}>Spara ändringar</Button>
       <Button variant="outline" aria-label="Avbryt datumändringar" disabled={disabled} onClick={cancelPeriods}>Avbryt</Button>
       {pending > 0 && <output className="text-sm text-muted-foreground">{pending === 1 ? '1 rad har ändrats' : `${pending} rader har ändrats`}</output>}
     </div>}
+    {batchRows && <StudyPlanBatchDialog rows={batchRows} calendar={calendar} today={today} on={on} placementStartsOn={placementStartsOn}
+      placementEndsOn={placementEndsOn} disabled={disabled || !canEdit} returnFocus={batchTrigger} onClose={() => setBatchRows(null)}
+      onApplyDates={dates => {
+        applyPeriods(dates.map(date => [date.levelId + '-' + date.attemptId, studyPlanPeriodValues(date)]));
+        setBatchRows(null); requestAnimationFrame(() => saveButton.current?.focus());
+      }}
+      onRecordActual={events => { setBatchRows(null); onActual({ events }); }} />}
   </section>;
 }
 
@@ -468,10 +663,11 @@ export default function PupilStudyPlan(props: Props) {
     }
   }
 
-  async function applyReceipt(receipt: StudyPlanReceipt, signal: AbortSignal) {
+  async function applyReceipt(receipt: StudyPlanReceipt, signal: AbortSignal, command: StudyPlanCommand) {
     setUncertain(null); setEditor(false); setPeriodsPending(false); setIssues([]); setHistory(null);
     setSelected(receipt.snapshot.state === 'current' ? 'current' : 'draft');
-    setNotice(receipt.action === 'record_actual' ? 'Studiehändelsen är sparad.'
+    const events = command.action === 'record_actual' && 'events' in command.payload ? command.payload.events.length : 1;
+    setNotice(receipt.action === 'record_actual' ? events === 1 ? 'Studiehändelsen är sparad.' : events + ' studiehändelser är sparade.'
       : receipt.action === 'update_planned_dates' ? 'Ändringarna är sparade.'
       : receipt.snapshot.effectiveOn ? 'Version ' + receipt.snapshot.revision + ' gäller från ' + receipt.snapshot.effectiveOn + '.'
       : 'Utkastet är sparat.');
@@ -484,7 +680,7 @@ export default function PupilStudyPlan(props: Props) {
       const result = parseStudyPlanCommandReply(await api.post<unknown>('/api/studieplaner/kommando', command, signal), command);
       if (signal.aborted) return;
       if (result.status === 'saved') {
-        try { await applyReceipt(result.receipt, signal); }
+        try { await applyReceipt(result.receipt, signal, command); }
         catch (caught) { if (!signal.aborted) reportFailure(caught); }
         return;
       }
@@ -516,7 +712,7 @@ export default function PupilStudyPlan(props: Props) {
     void run(async signal => {
       const reply = parseStudyPlanStatusReply(await api.post<unknown>('/api/studieplaner/status', request, signal), request);
       if (signal.aborted) return;
-      if (reply.receipt) await applyReceipt(reply.receipt, signal);
+      if (reply.receipt) await applyReceipt(reply.receipt, signal, uncertain.command);
       else {
         setNotice('Inget kvitto hittades. Du kan försöka spara samma ändring igen.');
         setUncertain({ ...uncertain, checked: true });
@@ -618,10 +814,11 @@ export default function PupilStudyPlan(props: Props) {
             <StudyPlanEditor key={snapshot.revision} snapshot={snapshot} availableLevels={read.availableLevels}
               disabled={disabled} onSave={payload => submit({ action: 'prepare_draft', payload })} onCancel={() => setEditor(false)} /></div>
           : <>
-            {snapshot.content.levels.length > 0 ? <LevelTable key={snapshot.revision + '/' + (history?.on ?? '')}
+            {snapshot.content.levels.length > 0 ? <LevelTable key={snapshot.planId + '/' + snapshot.state + '/' + (history?.on ?? '')}
               snapshot={snapshot} calendar={read.calendar ?? []} suggestions={read.dateSuggestions ?? []}
               schedule={history ? [] : read.schedule?.filter(item => item.revision === snapshot.revision) ?? []}
-              on={on} today={today} placementStartsOn={props.placementStartsOn} canEdit={Boolean(canEdit)} disabled={disabled} onPending={setPeriodsPending}
+              on={on} today={today} placementStartsOn={props.placementStartsOn} placementEndsOn={props.placementEndsOn}
+              canEdit={Boolean(canEdit)} disabled={disabled} onPending={setPeriodsPending}
               onSave={dates => snapshot.state === 'current' && read.canMakeCurrent
                 ? submit({ action: 'update_planned_dates', payload: { dates } })
                 : submit({ action: 'prepare_draft', payload: { dates } })}

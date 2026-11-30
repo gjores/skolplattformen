@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { VOCATIONAL_GY25_CODES } from '@/lib/programplan-profile.ts';
-import type { StudyPlanCalendarYear, StudyPlanCommand, StudyPlanDraftEdit, StudyPlanEvent } from '@/lib/study-plan-contract.ts';
+import type { StudyPlanActualEdit, StudyPlanCalendarYear, StudyPlanDraftEdit, StudyPlanEvent } from '@/lib/study-plan-contract.ts';
 import {
   parsePlannedStudyDate, parseStudyPlanCompulsorySubjects, parseStudyPlanDecision, parseStudyPlanDistanceTeaching,
   studyPlanDate, studyPlanLevelKey, studyPlanUuid, validPlannedStudyPeriod,
@@ -75,12 +75,12 @@ export function StudyPlanPeriodFields({ value, calendar, disabled, onChange }: {
   onChange: (value: StudyPlanPeriodEdit) => void;
 }) {
   return <div className="grid min-w-0 gap-3 @sm/study-plan:grid-cols-2">
-    <DateFields edge="start" value={value.start} onChange={start => onChange({ ...value, start })} disabled={disabled} calendar={calendar} />
-    <DateFields edge="end" value={value.end} onChange={end => onChange({ ...value, end })} disabled={disabled} calendar={calendar} />
+    <StudyPlanDateFields edge="start" value={value.start} onChange={start => onChange({ ...value, start })} disabled={disabled} calendar={calendar} />
+    <StudyPlanDateFields edge="end" value={value.end} onChange={end => onChange({ ...value, end })} disabled={disabled} calendar={calendar} />
   </div>;
 }
 
-function DateFields({ edge, value, onChange, calendar, disabled }: {
+export function StudyPlanDateFields({ edge, value, onChange, calendar, disabled }: {
   edge: 'start' | 'end'; value: DateValues; disabled: boolean;
   onChange: (value: DateValues) => void; calendar: readonly StudyPlanCalendarYear[];
 }) {
@@ -332,9 +332,8 @@ export function StudyPlanEditor({ snapshot, availableLevels, disabled, onSave, o
   </form>;
 }
 
-type ActualPayload = Extract<StudyPlanCommand, { action: 'record_actual' }>['payload'];
 export function StudyPlanActualForm({ level, attempt, today, disabled, onRecord, confirmStart }: {
-  level: StudyPlanLevel; attempt: StudyPlanAttempt; today: string; disabled: boolean; onRecord: (payload: ActualPayload) => void;
+  level: StudyPlanLevel; attempt: StudyPlanAttempt; today: string; disabled: boolean; onRecord: (payload: StudyPlanActualEdit) => void;
   confirmStart?: { dateId: string; earliest: string; suggestedOn?: string; onCancel: () => void };
 }) {
   const id = useId();

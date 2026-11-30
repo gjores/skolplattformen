@@ -82,6 +82,10 @@ Uppgifterna visar också sitt ursprung, till exempel manuell registrering eller 
 
 När en entydig period finns från elevens undervisningsgrupp kan du välja **Använd gruppens datum** på raden. Vid flera förslag kan du välja **Använd datumförslag** för att lägga in perioderna tillsammans. Kontrollera förslagen i tabellen före sparandet. Gruppens datum används som planerad period.
 
+I **Ämnesnivåer och gymnasiearbete** kan du söka på ämne eller kod, filtrera på status och planerad termin eller läsår och sortera på nivå, datum eller status. Markera enskilda rader eller välj **Markera visade rader**. Markeringar finns kvar när du byter filter och antalet rader utanför filtret visas bredvid urvalet.
+
+Välj **Ändra markerade** och granska hela urvalet. För planerade datum väljer du start, slut eller båda. Ange termin, exakt datum eller **Ej planerat**. Välj **Lägg in planerade datum** och sedan **Spara ändringar** i tabellen. För en faktisk start, ett faktiskt avslut eller ett avbrott anger du det bekräftade datumet och väljer **Spara studiehändelser**. Om någon rad behöver rättas visas den före sparandet. Händelserna sparas tillsammans i en version av studieplanen.
+
 I tabellen visas planerade datum, faktiska datum och status. Öppna radens detaljer för att se källan till en registrerad händelse. Vid en rättelse eller ett undantag väljer du **Rätta eller registrera studiehändelse** och anger det faktiska datumet. En nivå som väntar på start visas som **Kommande**. Den registrerade starten ger **Påbörjad** och det registrerade avslutet ger **Avslutad** eller **Avbruten**. Välj **Behöver följas upp** för att visa nivåer vars exakta planerade slutdatum har passerat och som behöver kontrolleras.
 
 När eleven har undervisning på nivån i det publicerade schemat visas **Schemalagd nu** under den aktuella passperioden. Första passets datum kan användas som planerad start. Välj **Använd första passets datum**, kontrollera perioden och spara ändringen.
