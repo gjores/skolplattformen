@@ -4,9 +4,19 @@ import { invalidStudyPlan, parseStudyPlanSwedish, studyPlanDate, studyPlanEnum, 
 
 type Target = { unitId: string };
 export type StudyPlanIntakePupil = { pupilId: string; placementId: string };
+export type StudyPlanIntakeGroupMembership = {
+  groupId: string;
+  groupName: string;
+  membershipId: string;
+  subject: 'SVEN' | 'SVEA';
+  schoolYear: number;
+  startsOn: string;
+  endsOn: string;
+};
 export type StudyPlanIntakeRow = StudyPlanIntakePupil & {
   swedish: StudyPlanSwedish;
   groupSubjects: ('SVEN' | 'SVEA')[];
+  groupMemberships?: StudyPlanIntakeGroupMembership[];
   canSaveSwedish?: boolean;
   currentPlanSubject?: 'SVEN' | 'SVEA' | null;
   plan: { planId: string | null; revision: number; status: 'none' | 'needs_completion' | 'ready' | 'current' };
@@ -21,7 +31,8 @@ export type StudyPlanIntakeDraftReceipt = { commandId: string; rows: (StudyPlanI
 })[] };
 export type StudyPlanIntakeSwedishReceipt = StudyPlanIntakePupil & { commandId: string; swedish: StudyPlanSwedish };
 export type StudyPlanIntakeRequest = Target & (
-  | { action: 'read' | 'preview_drafts'; on: string; pupils: StudyPlanIntakePupil[] }
+  | { action: 'read'; on: string; pupils: StudyPlanIntakePupil[]; includeGroupMemberships?: boolean }
+  | { action: 'preview_drafts'; on: string; pupils: StudyPlanIntakePupil[] }
   | ({ action: 'save_swedish'; commandId: string; expectedRevision: number; subject: StudyPlanSwedish['subject'];
       assessment: StudyPlanSwedish['assessment']; effectiveOn: string } & StudyPlanIntakePupil)
   | ({ action: 'swedish_status'; commandId: string } & StudyPlanIntakePupil)
@@ -45,11 +56,16 @@ function selection(row: Record<string, unknown>, allowEmpty: boolean): StudyPlan
 
 export function parseStudyPlanIntakeRequest(value: unknown): StudyPlanIntakeRequest {
   const { action, unitId: rawUnitId } = studyPlanFields(value, ['action', 'unitId'],
-    ['pupils', 'pupilId', 'placementId', 'commandId', 'expectedRevision', 'subject', 'assessment', 'effectiveOn', 'previewToken', 'on']);
+    ['pupils', 'pupilId', 'placementId', 'commandId', 'expectedRevision', 'subject', 'assessment', 'effectiveOn', 'previewToken', 'on', 'includeGroupMemberships']);
   const unitId = studyPlanUuid(rawUnitId);
   if (action === 'read' || action === 'preview_drafts') {
-    const row = studyPlanFields(value, ['action', 'unitId', 'pupils', 'on']);
-    return { action, unitId, on: studyPlanDate(row.on), pupils: selection(row, action === 'read') };
+    const row = studyPlanFields(value, ['action', 'unitId', 'pupils', 'on'], action === 'read' ? ['includeGroupMemberships'] : []);
+    const includeGroupMemberships = row.includeGroupMemberships;
+    if (Object.hasOwn(row, 'includeGroupMemberships') && typeof includeGroupMemberships !== 'boolean') invalidStudyPlan();
+    const scope = { unitId, on: studyPlanDate(row.on), pupils: selection(row, action === 'read') };
+    return action === 'read'
+      ? { action, ...scope, ...(includeGroupMemberships === true ? { includeGroupMemberships } : {}) }
+      : { action, ...scope };
   }
   if (action === 'save_swedish') {
     const row = studyPlanFields(value, ['action', 'unitId', 'pupilId', 'placementId', 'commandId', 'expectedRevision', 'subject', 'assessment', 'effectiveOn']);
@@ -73,7 +89,17 @@ export function parseStudyPlanIntakeRequest(value: unknown): StudyPlanIntakeRequ
 }
 
 const rowFields = ['pupilId', 'placementId', 'swedish', 'groupSubjects', 'plan'];
-const rowOptions = ['canSaveSwedish', 'currentPlanSubject'];
+const rowOptions = ['canSaveSwedish', 'currentPlanSubject', 'groupMemberships'];
+
+function groupMembership(value: unknown): StudyPlanIntakeGroupMembership {
+  const row = studyPlanFields(value, ['groupId', 'groupName', 'membershipId', 'subject', 'schoolYear', 'startsOn', 'endsOn']);
+  const startsOn = studyPlanDate(row.startsOn), endsOn = studyPlanDate(row.endsOn);
+  const groupName = studyPlanClassLabel(row.groupName);
+  if (startsOn > endsOn || !groupName.trim() || Array.from(groupName).length > 200) invalidStudyPlan();
+  return { groupId: studyPlanUuid(row.groupId), groupName,
+    membershipId: studyPlanUuid(row.membershipId), subject: studyPlanEnum(row.subject, ['SVEN', 'SVEA']),
+    schoolYear: studyPlanInt(row.schoolYear, 2000, 2100), startsOn, endsOn };
+}
 export function parseStudyPlanIntakeRow(value: unknown): StudyPlanIntakeRow {
   const row = studyPlanFields(value, rowFields, rowOptions);
   const plan = studyPlanFields(row.plan, ['planId', 'revision', 'status']);
@@ -86,9 +112,17 @@ export function parseStudyPlanIntakeRow(value: unknown): StudyPlanIntakeRow {
   const currentPlanSubject = Object.hasOwn(row, 'currentPlanSubject')
     ? studyPlanNullable(row.currentPlanSubject, item => studyPlanEnum(item, ['SVEN', 'SVEA'])) : undefined;
   if (currentPlanSubject && (swedish.revision !== 0 || canSaveSwedish !== false || planId === null)) invalidStudyPlan();
-  return { ...studyPlanIntakePupil(row), swedish, plan: { planId, revision, status },
+  const groupSubjects = studyPlanUnique(studyPlanList(row.groupSubjects, item => studyPlanEnum(item, ['SVEN', 'SVEA']), 2), item => item);
+  const groupMemberships = Object.hasOwn(row, 'groupMemberships')
+    ? studyPlanUnique(studyPlanList(row.groupMemberships, groupMembership, 100), member => member.membershipId) : undefined;
+  if (groupMemberships) {
+    studyPlanUnique(groupMemberships, member => member.groupId);
+    const subjects = new Set(groupMemberships.map(member => member.subject));
+    if (subjects.size !== groupSubjects.length || groupSubjects.some(subject => !subjects.has(subject))) invalidStudyPlan();
+  }
+  return { ...studyPlanIntakePupil(row), swedish, groupSubjects, plan: { planId, revision, status },
     ...(canSaveSwedish !== undefined ? { canSaveSwedish } : {}), ...(currentPlanSubject !== undefined ? { currentPlanSubject } : {}),
-    groupSubjects: studyPlanUnique(studyPlanList(row.groupSubjects, item => studyPlanEnum(item, ['SVEN', 'SVEA']), 2), item => item) };
+    ...(groupMemberships ? { groupMemberships } : {}) };
 }
 
 export function parseStudyPlanIntakeRead(value: unknown) {

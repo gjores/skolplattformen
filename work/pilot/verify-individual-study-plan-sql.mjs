@@ -1017,6 +1017,37 @@ async function verifyIntake({ db, f, school, read, send, check }) {
   assert.ok(initial.rows.every(row => row.plan.status === 'none' && row.swedish.revision === 0));
   await denied(() => run('principalB', readSelection));
   await denied(() => run('principalA', { ...readSelection, pupils: [{ ...pending, pupilId: open.pupilId }] }));
+  const readWithGroups = (actor, input) => db.begin(async tx => {
+    await setActor(tx, f, actor);
+    return parseStudyPlanIntakeRead((await tx`select public.individual_study_plan_intake_read_with_groups(${tx.json(input)}) as r`)[0].r);
+  });
+  const groupName = 'Syntetisk SvA i mottagandet', groupId = randomUUID(), membershipEnd = '2027-06-10';
+  const membershipId = await db.begin(async tx => {
+    await setActor(tx, f, 'principalA');
+    await studyPlanFixtureGroupCommand(tx, unitId, 'save_group', {
+      id: groupId, name: groupName, expectedRevision: 0, startsOn, endsOn: '2027-06-15',
+      course: catalogCourse('SVEA1000X'), minutesHt: 900, minutesVt: 900, parallelSetId: randomUUID(),
+      classIds: [], origin: { kind: 'manual' },
+    });
+    const { receipt: membership } = await studyPlanFixtureGroupCommand(tx, unitId, 'add_members', {
+      groupId, members: [{ pupilId: pending.pupilId, startsOn: firstEffective, endsOn: membershipEnd,
+        source: 'manual', sourceRef: null }],
+    });
+    return membership.membershipIds[0];
+  });
+  const plainRow = parseStudyPlanIntakeRead(await run('admin', readSelection)).rows.find(row => row.pupilId === pending.pupilId);
+  assert.deepEqual(plainRow.groupSubjects, ['SVEA']);
+  assert.equal(plainRow.groupMemberships, undefined);
+  const scoped = await readWithGroups('principalA', readSelection);
+  assert.deepEqual(scoped.rows.find(row => row.pupilId === pending.pupilId).groupMemberships, [{
+    groupId, groupName, membershipId, subject: 'SVEA', schoolYear: 2026, startsOn: firstEffective, endsOn: membershipEnd,
+  }]);
+  assert.deepEqual(scoped.rows.find(row => row.pupilId === open.pupilId).groupMemberships, []);
+  assert.deepEqual((await readWithGroups('principalA', { ...readSelection, on: startsOn })).rows[0].groupMemberships, []);
+  await denied(() => readWithGroups('principalB', readSelection));
+  await denied(() => readWithGroups('principalA', { ...readSelection, pupils: [{ ...pending, pupilId: open.pupilId }] }));
+  await denied(() => readWithGroups('principalA', { ...readSelection, action: 'preview_drafts' }), '22023');
+  check('Begärda svenskämnesgrupper visar exakt daterat medlemskap, med samma skol- och placeringskontroll och oförändrat äldre svar.');
   const subject = parseStudyPlanIntakeRequest({ action: 'save_swedish', unitId, ...pending, commandId: randomUUID(),
     expectedRevision: 0, subject: 'SVEA', assessment: 'pending', effectiveOn: startsOn });
   const savedSubject = await run('admin', subject);

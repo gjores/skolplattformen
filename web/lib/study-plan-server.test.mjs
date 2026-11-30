@@ -133,7 +133,8 @@ const fixture = globalThis.__studyPlanRouteTest = {
       state.calls.push({ operation: 'schedule', values });
       return [{ result: structuredClone(state.script.schedule?.(values[0]) ?? []) }];
     }
-    const operation = /\bpublic\.individual_study_plan_(read|command|status|intake)\(/u.exec(sql)?.[1];
+    if (sql.includes('select to_regprocedure(')) return [{ present: !!state.script.intake_read_with_groups }];
+    const operation = /\bpublic\.individual_study_plan_(read|command|status|intake_read_with_groups|intake)\(/u.exec(sql)?.[1];
     assert.ok(operation, 'test query must use protected study-plan RPC');
     state.calls.push({ operation, values });
     const handler = state.script[operation];
@@ -626,4 +627,33 @@ test('katalog- och revisionskonflikter, förväxlat kvitto och auditfel ger inge
   reset({ command: () => { throw deniedSql('55000'); } });
   await errorResponse(await write(post('kommando', input)), 500, 'audit_unavailable');
   assert.equal(state.writes.length, 0);
+});
+
+test('gruppmedlemskap lämnas bara till läsare som begär fältet och förstås även före migrationen', async () => {
+  const pupil = { pupilId, placementId };
+  const basic = { ...pupil, swedish: { revision: 1, subject: 'SVEN', assessment: null, effectiveOn: '2026-08-17' },
+    groupSubjects: ['SVEA'], plan: { planId: null, revision: 0, status: 'none' } };
+  const membership = { groupId: id(71), groupName: 'SvA i syntetisk grupp', membershipId: id(72),
+    subject: 'SVEA', schoolYear: 2026, startsOn: '2026-08-17', endsOn: '2027-06-10' };
+  const minimalInput = { action: 'read', unitId, on, pupils: [pupil] };
+  const formerReply = { rows: [basic], canConfirmAssessment: true };
+  const detailedReply = { rows: [{ ...basic, groupMemberships: [membership] }], canConfirmAssessment: true };
+
+  reset({ intake: input => { assert.deepEqual(input, minimalInput); return formerReply; } });
+  const fallback = await intake(post('mottagande', { ...minimalInput, includeGroupMemberships: true }));
+  assert.equal(fallback.status, 200);
+  assert.deepEqual(await fallback.json(), formerReply);
+
+  reset({ intake: () => formerReply, intake_read_with_groups: input => { assert.deepEqual(input, minimalInput); return detailedReply; } });
+  assert.deepEqual(await (await intake(post('mottagande', minimalInput))).json(), formerReply);
+  const details = await intake(post('mottagande', { ...minimalInput, includeGroupMemberships: true }));
+  assert.equal(details.status, 200);
+  assert.deepEqual(await details.json(), detailedReply);
+
+  const invalid = await intake(post('mottagande', { ...minimalInput, action: 'preview_drafts', includeGroupMemberships: true }));
+  assert.equal(invalid.status, 400);
+  const { parseStudyPlanIntakeRow } = await import('./study-plan-intake-contract.ts');
+  assert.throws(() => parseStudyPlanIntakeRow({ ...basic, groupMemberships: [{ ...membership, pupilId }] }));
+  assert.throws(() => parseStudyPlanIntakeRow({ ...basic, groupMemberships: [{ ...membership, startsOn: '2027-06-11' }] }));
+  assert.throws(() => parseStudyPlanIntakeRow({ ...basic, groupMemberships: [{ ...membership, subject: 'SVEN' }] }));
 });

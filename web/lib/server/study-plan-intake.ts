@@ -15,9 +15,14 @@ type Authority = Pick<SessionContext, 'assignmentId' | 'identityId' | 'accessFun
 type Selection = { unitId: string; on: string; pupils: StudyPlanIntakePupil[] };
 type Foundation = ReturnType<typeof parseStudyPlanBasis>;
 
-async function query(tx: Tx, input: Record<string, JSONValue>) {
+async function query(tx: Tx, input: Record<string, JSONValue>, includeGroupMemberships = false) {
   try {
-    const rows = await tx<{ result: unknown }[]>`select public.individual_study_plan_intake(${tx.json(input)}) as result`;
+    const supportsGroupMemberships = includeGroupMemberships && (await tx<{ present: boolean }[]>`
+      select to_regprocedure('public.individual_study_plan_intake_read_with_groups(jsonb)') is not null as present
+    `)[0]?.present;
+    const rows = supportsGroupMemberships
+      ? await tx<{ result: unknown }[]>`select public.individual_study_plan_intake_read_with_groups(${tx.json(input)}) as result`
+      : await tx<{ result: unknown }[]>`select public.individual_study_plan_intake(${tx.json(input)}) as result`;
     if (rows.length !== 1) throw new AuditUnavailable();
     return rows[0].result;
   } catch (error) {
@@ -100,7 +105,8 @@ async function saveDrafts(tx: Tx, ctx: Authority, request: Extract<StudyPlanInta
 async function handle(tx: Tx, ctx: Authority, request: StudyPlanIntakeRequest) {
   switch (request.action) {
     case 'read': {
-      const result = parseStudyPlanIntakeRead(await query(tx, request));
+      const { action, unitId, on, pupils, includeGroupMemberships } = request;
+      const result = parseStudyPlanIntakeRead(await query(tx, { action, unitId, on, pupils }, includeGroupMemberships));
       ensureSameRows(result.rows, request.pupils);
       if (result.canConfirmAssessment !== (ctx.accessFunction === 'rektor')) invalidStudyPlan();
       return result;
