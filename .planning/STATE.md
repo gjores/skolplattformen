@@ -3,15 +3,16 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "05.3"
 current_phase_name: Klassorganisation
-current_plan: "Avvikande svenskgrupp kan följas upp från elevkortet i skyddad provkandidat."
+current_plan: "Avvikande svenskgrupp kan följas upp från elevkortet på 3012."
 status: in_progress
-stopped_at: "Svenskgruppens uppföljning verifierad separat. Lokal installation förutsätter en källbas som bevarar redan installerade schemavägar på 3012."
+stopped_at: "Gruppdialog och schemavägar verifierade efter appbyte på 3012. Verksamhetens användarprov återstår."
 last_updated: "2026-11-30"
 last_activity: 2026-11-30
-last_activity_desc: "Avvikande svenskgrupp visas med medlemskapets period och en riktad dialog på elevkortet."
+last_activity_desc: "Gruppdialogen installerad på 3012 med tidigare schemavägar och verksamhetsdata bevarade."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
-elevmottagande_runtime_revision: cb30bf193039039f8bdd4ebedfa7767861760225
+elevmottagande_runtime_revision: a1d415004cdf447300cba1fa034cabe9fe8de196
 elevmottagande_rektor_migration: "20261127152000"
+elevmottagande_group_dialog_migration: "20261130100000"
 study_plan_trial_revision: 7aa66ed3e1bfcac723156317b42967e3b3c65b2f
 study_plan_trial_status: schema_publication_installed_awaiting_user_trial
 state_head: 13700ccb1cf54462a80a8c7a1866a46defb57a80
@@ -26,7 +27,7 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
+schema_runtime_revision: a1d415004cdf447300cba1fa034cabe9fe8de196
 schema_candidate_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
 schema_candidate_status: swedish_groups_app_and_migration_verified_with_synthetic_planning
 schema_motor_contract_version: 5
