@@ -336,7 +336,7 @@ export default function PupilIntakeWorkspace({ context, epoch, schoolYear, setup
             onClose={() => { setPanel(null); restoreFocus(); }}
             onSaved={item => setStudy(value => value && { ...value, rows: value.rows.map(row => row.placementId === item.placementId ? item : row) })}
             onAllocate={() => openAction({ kind: 'class', rows: [activePanel] })} onPreview={() => openAction({ kind: 'draft', rows: [activePanel] })}
-            onOpenCard={mode => openCard(activePanel, mode)} onGroups={() => onGroups(unitId, schoolYear)} />}
+            onOpenCard={mode => openCard(activePanel, mode)} onGroups={() => onGroups(unitId, schoolYear)} onGroupChanged={refresh} />}
         </div>
       </>}
       {!action && failure && <p role="alert" className="validation-warning">{failure.message}</p>}
@@ -401,14 +401,15 @@ export default function PupilIntakeWorkspace({ context, epoch, schoolYear, setup
   </div>;
 }
 
-function IntakePupilPanel({ row, info, study, unitId, on, returnTo, onSessionLost, onClose, onSaved, onAllocate, onPreview, onOpenCard, onGroups }: {
+function IntakePupilPanel({ row, info, study, unitId, on, returnTo, onSessionLost, onClose, onSaved, onAllocate, onPreview, onOpenCard, onGroups, onGroupChanged }: {
   row: ElevmottagandeRosterRow; info: IntakeStudyRow | undefined; study: IntakeStudyRead | null; unitId: string; on: string; returnTo: string;
   onSessionLost: () => void; onClose: () => void; onSaved: (row: IntakeStudyRow) => void; onAllocate: () => void; onPreview: () => void;
-  onOpenCard: (mode: 'class' | 'study') => void; onGroups: () => void;
+  onOpenCard: (mode: 'class' | 'study') => void; onGroups: () => void; onGroupChanged: () => void;
 }) {
   const details = useRef<HTMLHeadingElement>(null);
   useEffect(() => { details.current?.focus({ preventScroll: true }); if (window.matchMedia('(max-width: 1023px)').matches) details.current?.scrollIntoView({ block: 'nearest' }); }, []);
   const existing = info?.plan.status && info.plan.status !== 'none';
+  const pupilOn = row.endsOn && on > row.endsOn ? row.endsOn : on < row.startsOn ? row.startsOn : on;
   return <aside className="protected-card min-w-0 space-y-4" aria-label={`Uppgifter för ${row.name}`}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <h2 className="section-heading" tabIndex={-1} ref={details}>{row.name}</h2><Button variant="ghost" type="button" onClick={onClose}>Stäng</Button>
@@ -420,9 +421,9 @@ function IntakePupilPanel({ row, info, study, unitId, on, returnTo, onSessionLos
     </dl>
     <Button type="button" variant="outline" onClick={row.canAllocate ? onAllocate : () => onOpenCard('class')}>
       {row.canAllocate ? 'Placera i klass' : 'Öppna klassuppgiften på elevkortet'}</Button>
-    {!!info && study && <PupilSwedishSubject {...refOf(row)} unitId={unitId} on={on > row.startsOn ? on : row.startsOn}
-      initial={{ rows: [info], canConfirmAssessment: study.canConfirmAssessment }} returnTo={returnTo} onSessionLost={onSessionLost} onSaved={onSaved} />}
-    {swedishGroupDisagrees(info) && <Button variant="outline" type="button" onClick={onGroups}>Öppna undervisningsgrupper</Button>}
+    {!!info && study && <PupilSwedishSubject {...refOf(row)} unitId={unitId} on={pupilOn}
+      initial={{ rows: [info], canConfirmAssessment: study.canConfirmAssessment }} returnTo={returnTo} onSessionLost={onSessionLost} onSaved={onSaved}
+      onGroupChanged={onGroupChanged} onOpenGroups={onGroups} />}
     <div className="space-y-2"><h3 className="section-heading">Studieplan</h3>
       <p className="text-sm">{info ? planLabels[info.plan.status] : '—'}</p>
       <Button type="button" variant="outline" onClick={existing ? () => onOpenCard('study') : onPreview}><ClipboardList aria-hidden="true" />

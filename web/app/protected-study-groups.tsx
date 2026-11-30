@@ -15,8 +15,12 @@ import { parseStudyGroupCommand, parseStudyGroupRead, parseStudyGroupReply, type
 import CatalogLevelSearch from './catalog-level-search';
 import LegacyBlockRetirement from './legacy-block-retirement';
 import MfaStepUpNotice from './mfa-step-up';
+import { studyGroupFinishMembership } from './study-group-member-dialog';
 import SwedishGroupOrganization from './swedish-group-organization';
 import './valplaner.css';
+
+export { default as StudyGroupMemberDialog } from './study-group-member-dialog';
+export type { StudyGroupMemberTarget } from './study-group-member-dialog';
 
 const catalog = artifact as ProgramplanCatalog;
 const SOURCE: Record<StudyGroupMembership['source'], string> = { class: 'Från klass', choice: 'Från val', manual: 'Manuell' };
@@ -134,7 +138,8 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
     for (const g of set) { const own = drafts.filter(d => d.groupId === g.id); if (own.length && !await send(command('add_members', { groupId: g.id, members: own.map(({ pupilId, startsOn, endsOn, source, sourceRef }) => ({ pupilId, startsOn, endsOn, source, sourceRef })) }), `${drafts.length} elever är fördelade.`)) return; }
   }
   function endMember(m: StudyGroupMembership) {
-    return m.startsOn > on ? send(command('cancel_member', { membershipId: m.id }), `${pupilName(m.pupilId)} är borttagen ur gruppen.`) : send(command('end_member', { membershipId: m.id, endsOn: on }), `Medlemskapet för ${pupilName(m.pupilId)} avslutas ${on}.`);
+    const finish = studyGroupFinishMembership(scope, m, on);
+    return send(finish, finish.action === 'cancel_member' ? `${pupilName(m.pupilId)} är borttagen ur gruppen.` : `Medlemskapet för ${pupilName(m.pupilId)} avslutas ${on}.`);
   }
   async function addPupils(group: StudyGroup, pupilIds: string[]) {
     const startsOn = clamp(on, group);

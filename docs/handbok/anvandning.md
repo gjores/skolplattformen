@@ -61,6 +61,8 @@ En skyddad elev visas utan särskild skyddsbehörighet bara med anonymt visnings
 
 **Visa senaste klasskvitto** hjälper dig att fortsätta efter ett avbrott. När du sparar en fördelning kan du gå vidare med utkast för de sparade eleverna eller följa upp de rader som återstår. Skolans faktiska studiestart bekräftas per nivå på elevkortet.
 
+Vid **Kontrollera gruppplaceringen** visas den avvikande undervisningsgruppen, svenskämnet och medlemskapets period. **Öppna medlemskapet** visar den aktuella raden. Du kan ange sista dagen i ett pågående medlemskap eller ta bort ett kommande medlemskap, om ditt uppdrag tillåter det. Eleven tillhör gruppen även på den sista dagen. Eventuell placering i en annan ämnesgrupp görs i **Undervisningsgrupper**. Om elevens svenskämne behöver rättas använder du **Ändra svenskämne** där du arbetar med eleven.
+
 ### Öppna och arbeta med ett elevkort
 
 Välj elevens namn för att öppna elevkortet. Där visas basuppgifter, skola, klass, utbildning, årskurs och hemkommun enligt ditt uppdrag. Administratörer med rätt räckvidd ser även skolplaceringar, klasstillhörighet och hemkommun över tid. Datum visar när placeringar och klasstillhörigheter gäller. En elev som bara har avslutade placeringar kan läsas med sin historik men inte ändras. Administratören kan ändra eleven när det finns en aktuell eller framtida placering på en skola som uppdraget omfattar.
