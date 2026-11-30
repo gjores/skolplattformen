@@ -174,7 +174,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [batchRows, setBatchRows] = useState<StudyPlanBatchRow[] | null>(null);
   const [openPeriods, setOpenPeriods] = useState<Set<string>>(() => new Set());
-  const [openRow, setOpenRow] = useState<{ key: string; mode: 'details' | 'confirm-start' } | null>(null);
+  const [openRow, setOpenRow] = useState<{ key: string; mode: 'details' | 'confirm-start' | 'confirm-end'; fromFollowUp?: true } | null>(null);
   const [periods, setPeriods] = useState<Record<string, StudyPlanPeriodEdit>>({});
   const [formError, setFormError] = useState<string | null>(null);
   if (revision !== snapshot.revision) {
@@ -192,7 +192,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
   const rows = levels.flatMap(level => level.attempts.map((attempt, index) => {
     const key = level.id + '-' + attempt.id;
     const label = level.label + (level.attempts.length > 1 ? ` · Försök ${index + 1}` : '');
-    const status = studyAttemptStatus(attempt, on, decisions, level.id);
+    const status = studyAttemptStatus(attempt, on, decisions, level.id, today);
     const relevant = decisions.filter(decision => decision.levelIds.includes(level.id) || decision.replacementLevelIds.includes(level.id));
     const inactiveDecisions = relevant.filter(decision => decision.levelIds.includes(level.id) && studyDecisionEffective(decision, on)
       && (decision.kind === 'eligibility_opt_out' || decision.kind === 'replaced'));
@@ -310,6 +310,14 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
     onPending(true);
   }
 
+  function openPeriodEditor(key: string, edge: 'start' | 'end') {
+    setOpenPeriods(previous => new Set(previous).add(key));
+    requestAnimationFrame(() => {
+      const fields = document.getElementById(id + '-' + key)?.querySelectorAll('fieldset');
+      fields?.item(edge === 'start' ? 0 : 1)?.querySelector('select')?.focus();
+    });
+  }
+
   return <section className="study-plan-levels @container/study-plan grid min-w-0 gap-3" aria-labelledby={id + '-heading'}>
     <h3 className="font-semibold" id={id + '-heading'}>Ämnesnivåer och gymnasiearbete</h3>
     <div className="grid min-w-0 gap-2 @sm/study-plan:grid-cols-2 @4xl/study-plan:grid-cols-4">
@@ -398,10 +406,26 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
             } catch { /* Låt personalen ändra det planerade slutet innan förslaget används. */ }
           }
           const showDetails = openRow?.key === key && openRow.mode === 'details';
-          const showStart = canConfirmStart && openRow?.key === key && openRow.mode === 'confirm-start';
+          const overdueEnd = status.needsFollowUp && attempt.plannedEnd?.kind === 'day' ? attempt.plannedEnd.date : null;
+          const canFollowUpStart = !!overdueEnd && canEdit && placementStartsOn <= today && !attempt.actual.start && !attempt.actual.end;
+          const canFollowUpEnd = !!overdueEnd && canEdit && !attempt.actual.end
+            && (!!attempt.actual.start && attempt.actual.start.on <= today || attempt.actual.certainty === 'unknown');
+          const showStart = (canConfirmStart || canFollowUpStart) && openRow?.key === key && openRow.mode === 'confirm-start';
+          const showEnd = canFollowUpEnd && openRow?.key === key && openRow.mode === 'confirm-end';
+          const showRow = showDetails || showStart || showEnd;
           const periodButtonId = editId + '-period';
           const startButtonId = editId + '-confirm-start';
           const startDateId = editId + '-actual-start';
+          const endDateId = editId + '-actual-end';
+          const followUpButtonId = editId + '-follow-up';
+          const followUpReasonId = editId + '-follow-up-reason';
+          const endEarliest = attempt.actual.start?.on && attempt.actual.start.on > placementStartsOn ? attempt.actual.start.on : placementStartsOn;
+          const actualFormDisabled = disabled || pending > 0;
+          const closeActual = () => {
+            const fromFollowUp = openRow?.fromFollowUp;
+            setOpenRow(fromFollowUp ? { key, mode: 'details' } : null);
+            requestAnimationFrame(() => document.getElementById(fromFollowUp ? followUpButtonId : startButtonId)?.focus());
+          };
           return <Fragment key={key}>
             <TableRow {...studyTableRoles.row} className="study-plan-level align-top">
               <th scope="row" {...studyTableRoles.header} className="px-2 py-3 text-left font-medium wrap-anywhere">
@@ -431,10 +455,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
                   : canEdit
                     ? <Button id={periodButtonId} variant="ghost" aria-label={'Ändra planerad period för ' + label}
                       className="h-auto min-h-[var(--control-height)] max-w-full justify-start whitespace-normal px-1.5 text-left"
-                      disabled={disabled} onClick={() => {
-                        setOpenPeriods(previous => new Set(previous).add(key));
-                        requestAnimationFrame(() => document.getElementById(editId)?.querySelector('select')?.focus());
-                      }}><Pencil aria-hidden="true" />{period}</Button>
+                      disabled={disabled} onClick={() => openPeriodEditor(key, 'start')}><Pencil aria-hidden="true" />{period}</Button>
                     : period}
                 {pendingPeriod && <small className="block text-muted-foreground">Osparat</small>}
                 {canEdit && suggestion && <div className="grid justify-items-start">
@@ -475,7 +496,13 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
                     {status.reduced ? 'Reducerad' : progressLabels[status.progress]}
                   </span>
                   {timetable?.scheduledNow && <span className="status-badge whitespace-normal">Schemalagd nu</span>}
-                  {status.needsFollowUp && <span className="status-badge warning whitespace-normal">Behöver följas upp</span>}
+                  {overdueEnd && <Button id={followUpButtonId} type="button" variant="ghost"
+                    className="status-badge warning h-auto min-h-[var(--control-height)] max-w-full justify-start whitespace-normal text-left"
+                    aria-label={'Planerat slut passerat för ' + label} aria-expanded={showRow} aria-controls={rowDetails}
+                    onClick={() => {
+                      setOpenRow(showRow ? null : { key, mode: 'details' });
+                      if (!showRow) requestAnimationFrame(() => document.getElementById(followUpReasonId)?.focus());
+                    }}>Planerat slut passerat <ChevronDown className={showRow ? 'rotate-180' : undefined} aria-hidden="true" /></Button>}
                   {inactiveDecisions.map(decision =>
                     <span key={decision.id} className="status-badge whitespace-normal">{decisionLabels[decision.kind]}</span>)}
                 </div>
@@ -489,21 +516,49 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
                 </Button>
               </TableCell>
             </TableRow>
-            {(showDetails || showStart) && <TableRow className="study-plan-row-details bg-muted/25" {...studyTableRoles.row} id={rowDetails}>
+            {showRow && <TableRow className="study-plan-row-details bg-muted/25" {...studyTableRoles.row} id={rowDetails}>
               <TableCell colSpan={6} {...studyTableRoles.cell} className="whitespace-normal">
                 {showStart ? <div className="grid min-w-0 gap-2 px-1">
                   <p className="font-medium">{label}</p>
-                  <StudyPlanActualForm key="confirm-start" level={level} attempt={attempt} today={today} disabled={disabled || pending > 0}
+                  <StudyPlanActualForm key="confirm-start" level={level} attempt={attempt} today={today} disabled={actualFormDisabled}
                     confirmStart={{ dateId: startDateId, earliest: placementStartsOn,
-                      suggestedOn: firstPassOn && firstPassOn >= placementStartsOn && firstPassOn <= today ? firstPassOn : undefined, onCancel: () => {
-                      setOpenRow(null);
-                      requestAnimationFrame(() => document.getElementById(startButtonId)?.focus());
-                    } }} onRecord={onActual} />
+                      suggestedOn: firstPassOn && firstPassOn >= placementStartsOn && firstPassOn <= today ? firstPassOn : undefined, onCancel: closeActual }}
+                    onRecord={onActual} />
+                </div> : showEnd ? <div className="grid min-w-0 gap-2 px-1">
+                  <p className="font-medium">{label}</p>
+                  <StudyPlanActualForm key="confirm-end" level={level} attempt={attempt} today={today} disabled={actualFormDisabled}
+                    confirmEnd={{ dateId: endDateId, earliest: endEarliest, latest: placementEndsOn ?? undefined, onCancel: closeActual }} onRecord={onActual} />
                 </div> : <div className="grid min-w-0 gap-2 px-1">
+                  {overdueEnd && <div className="grid min-w-0 gap-2">
+                    <p className="font-medium" id={followUpReasonId} tabIndex={-1}>Planerat slut var <time dateTime={overdueEnd}>{overdueEnd}</time>.</p>
+                    <p>{on < today ? 'På visat datum saknades ett registrerat faktiskt slut.' : 'Faktiskt slut är inte registrerat.'}</p>
+                    {canEdit && <div className="grid min-w-0 gap-2">
+                      {!attempt.actual.start && attempt.actual.certainty !== 'unknown' && <p>Faktisk start behöver registreras före faktiskt slut.</p>}
+                      <div className="flex flex-wrap gap-2">
+                        {canFollowUpEnd && <Button type="button" variant="outline" className="h-auto min-h-[var(--control-height)] max-w-full whitespace-normal text-left"
+                          disabled={actualFormDisabled} onClick={() => {
+                            setOpenRow({ key, mode: 'confirm-end', fromFollowUp: true });
+                            requestAnimationFrame(() => document.getElementById(endDateId)?.focus());
+                          }}>Registrera faktiskt slut</Button>}
+                        {canFollowUpStart && <Button type="button" variant="outline" className="h-auto min-h-[var(--control-height)] max-w-full whitespace-normal text-left"
+                          disabled={actualFormDisabled} onClick={() => {
+                            setOpenRow({ key, mode: 'confirm-start', fromFollowUp: true });
+                            requestAnimationFrame(() => document.getElementById(startDateId)?.focus());
+                          }}>Registrera faktisk start</Button>}
+                        <Button type="button" variant="outline" className="h-auto min-h-[var(--control-height)] max-w-full whitespace-normal text-left"
+                          disabled={disabled} onClick={() => openPeriodEditor(key, 'end')}>Ändra planerat slut</Button>
+                      </div>
+                      <small className="text-muted-foreground">Ändra planerat slut om eleven fortfarande läser nivån.</small>
+                    </div>}
+                  </div>}
                   {status.reduced && <p>Studieförlopp · {progressLabels[status.progress]}</p>}
                   <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
-                    <div><dt className="font-medium">Källa för faktisk start</dt><dd>{actualStart ? factSources[actualStart.source.kind] : 'Uppgift saknas'}</dd></div>
-                    <div><dt className="font-medium">Källa för faktiskt slut</dt><dd>{actualEnd ? factSources[actualEnd.source.kind] : 'Uppgift saknas'}</dd></div>
+                    <div><dt className="font-medium">Faktisk start</dt><dd>{actualStart
+                      ? <><time dateTime={actualStart.on}>{actualStart.on}</time> · {factSources[actualStart.source.kind]}</>
+                      : 'Inget startdatum registrerat'}</dd></div>
+                    <div><dt className="font-medium">Faktiskt slut</dt><dd>{actualEnd
+                      ? <><time dateTime={actualEnd.on}>{actualEnd.on}</time> · {progressLabels[actualEnd.kind]} · {factSources[actualEnd.source.kind]}</>
+                      : 'Inget slutdatum registrerat'}</dd></div>
                   </dl>
                   {relevant.length > 0 && <ul className="list-disc space-y-1 pl-5">
                     {relevant.map(decision => <li key={decision.id}>{decisionLabels[decision.kind]} · Beslut {decision.decidedOn} · Gäller från {decision.effectiveOn}</li>)}

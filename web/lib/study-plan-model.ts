@@ -379,7 +379,7 @@ export function studyPlanContentIssues(content: StudyPlanContent): StudyPlanIssu
 export function studyDecisionEffective(decision: StudyPlanDecision, on: string): boolean {
   return decision.effectiveOn <= on && (decision.endsOn === null || on <= decision.endsOn);
 }
-export function studyAttemptStatus(attempt: StudyPlanAttempt, on: string, decisions: readonly StudyPlanDecision[], levelId: string): {
+export function studyAttemptStatus(attempt: StudyPlanAttempt, on: string, decisions: readonly StudyPlanDecision[], levelId: string, today = on): {
   progress: 'unknown' | 'upcoming' | 'started' | 'completed' | 'interrupted';
   reduced: boolean;
   needsFollowUp: boolean;
@@ -388,8 +388,14 @@ export function studyAttemptStatus(attempt: StudyPlanAttempt, on: string, decisi
   let progress: ReturnType<typeof studyAttemptStatus>['progress'] = actual.certainty === 'unknown' ? 'unknown' : 'upcoming';
   if (actual.start && actual.start.on <= on) progress = 'started';
   if (actual.end && actual.end.on <= on) progress = actual.end.kind;
-  const reduced = decisions.some(decision => decision.kind === 'reduced' && decision.levelIds.includes(levelId) && studyDecisionEffective(decision, on));
-  return { progress, reduced, needsFollowUp: !reduced && progress !== 'completed' && progress !== 'interrupted' && plannedEnd?.kind === 'day' && plannedEnd.date < on };
+  const isReduced = (date: string) => decisions.some(decision => decision.kind === 'reduced'
+    && decision.levelIds.includes(levelId) && studyDecisionEffective(decision, date));
+  const reduced = isReduced(on);
+  // A future school year can be displayed before any of its deadlines have passed.
+  const followUpOn = on < today ? on : today;
+  const reducedForFollowUp = followUpOn === on ? reduced : isReduced(followUpOn);
+  const endedForFollowUp = actual.end !== null && actual.end.on <= followUpOn;
+  return { progress, reduced, needsFollowUp: !reducedForFollowUp && !endedForFollowUp && plannedEnd?.kind === 'day' && plannedEnd.date < followUpOn };
 }
 
 /** A same-day correction wins by revision, and later effective dates remain independent. */

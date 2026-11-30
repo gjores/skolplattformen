@@ -81,6 +81,17 @@ test('planerade datum ändrar aldrig status och bara en passerad exakt sluttid g
   assert.equal(studyAttemptStatus(attempt(), '2030-02-02', [], id(4)).needsFollowUp, false);
 });
 
+test('uppföljning använder dagens datum i ett framtida läsår och visningsdatumet i historiken', () => {
+  const planned = attempt({ plannedEnd: day('2027-06-11'), actual: { ...noActual(), start: fact('2026-08-31') } });
+  const status = (on, today, row = planned) => studyAttemptStatus(row, on, [], id(4), today);
+  assert.deepEqual(status('2027-07-01', '2026-11-30'), { progress: 'started', reduced: false, needsFollowUp: false });
+  assert.equal(status('2027-07-01', '2027-06-11').needsFollowUp, false);
+  assert.equal(status('2027-07-01', '2027-06-12').needsFollowUp, true);
+  assert.equal(status('2027-06-10', '2027-07-01').needsFollowUp, false);
+  const completed = { ...planned, actual: { ...planned.actual, end: { kind: 'completed', ...fact('2027-06-12') } } };
+  assert.equal(status('2027-07-01', '2027-06-12', completed).needsFollowUp, false);
+});
+
 test('registrerad start, avslut och avbrott styr status vid angiven dag', () => {
   const actual = { ...noActual(), start: fact('2028-08-25'), end: { kind: 'completed', ...fact('2029-06-15') } };
   const row = attempt({ plannedEnd: day('2029-06-11'), actual });

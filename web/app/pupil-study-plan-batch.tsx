@@ -4,12 +4,14 @@ import { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { STUDY_PLAN_ROW_EDIT_LIMIT, type StudyPlanActualEdit, type StudyPlanCalendarYear, type StudyPlanDateEdit, type StudyPlanEvent } from '@/lib/study-plan-contract.ts';
-import { studyPlanDate, studyPlanUuid, type PlannedStudyDate, type StudyPlanAttempt, type StudyPlanLevel } from '@/lib/study-plan-model.ts';
-import { parseStudyPlanPeriodEdit, StudyPlanDateFields, studyPlanPeriodValues, type StudyPlanPeriodEdit } from './pupil-study-plan-fields';
+import { studyPlanDate, type PlannedStudyDate, type StudyPlanAttempt, type StudyPlanLevel } from '@/lib/study-plan-model.ts';
+import {
+  parseStudyPlanPeriodEdit, parseStudyPlanPreviousSchoolReference, studyPlanActualDateLabels, StudyPlanDateFields,
+  studyPlanPeriodValues, StudyPlanPreviousSchoolReference, type StudyPlanPeriodEdit,
+} from './pupil-study-plan-fields';
 
 export type StudyPlanBatchRow = { key: string; label: string; level: StudyPlanLevel; attempt: StudyPlanAttempt };
 
@@ -101,6 +103,7 @@ export function StudyPlanBatchDialog({ rows, calendar, today, placementStartsOn,
   const [reference, setReference] = useState('');
   const earliest = source === 'school_record' ? placementStartsOn : undefined;
   const latest = source === 'school_record' && placementEndsOn && placementEndsOn < today ? placementEndsOn : today;
+  const previousSchoolReference = source === 'previous_school' ? parseStudyPlanPreviousSchoolReference(reference) : null;
   let ready = false;
   try {
     if (change === 'planned') {
@@ -109,12 +112,11 @@ export function StudyPlanBatchDialog({ rows, calendar, today, placementStartsOn,
       ready = true;
     } else {
       studyPlanDate(date);
-      if (source === 'previous_school') studyPlanUuid(reference.trim());
-      ready = date <= latest && (!earliest || date >= earliest);
+      ready = !previousSchoolReference?.error && date <= latest && (!earliest || date >= earliest);
     }
   } catch { /* Granska först när formulärets datum och eventuell källreferens är giltiga. */ }
   const planned = change === 'planned' ? rows.map(row => plannedPreview(row, field, period, ready)) : [];
-  const actual = change !== 'planned' ? rows.map(row => actualPreview(row, change, date, source, reference.trim(), ready)) : [];
+  const actual = change !== 'planned' ? rows.map(row => actualPreview(row, change, date, source, previousSchoolReference?.id ?? '', ready)) : [];
   const preview = change === 'planned' ? planned : actual;
   const count = preview.filter(row => row.edit).length;
   const hasProblem = preview.some(row => row.problem);
@@ -125,7 +127,7 @@ export function StudyPlanBatchDialog({ rows, calendar, today, placementStartsOn,
     if (change === 'planned') onApplyDates(planned.flatMap(row => row.edit ? [row.edit] : []));
     else onRecordActual(actual.flatMap(({ edit }) => edit ? [{
       levelId: edit.level.id, attemptId: edit.attempt.id,
-      event: { kind: change, on: date, source: { kind: source, id: source === 'previous_school' ? reference.trim() : crypto.randomUUID() } },
+      event: { kind: change, on: date, source: { kind: source, id: previousSchoolReference?.id ?? crypto.randomUUID() } },
     }] : []));
   }
 
@@ -162,7 +164,7 @@ export function StudyPlanBatchDialog({ rows, calendar, today, placementStartsOn,
         </div>
       </> : <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div className="grid min-w-0 gap-2">
-          <Label htmlFor={id + '-date'}>Datum för studiehändelse</Label>
+          <Label htmlFor={id + '-date'}>{studyPlanActualDateLabels[change]}</Label>
           <DatePicker id={id + '-date'} value={date} min={earliest} max={latest} disabled={disabled} required onValueChange={setDate} />
         </div>
         <div className="grid min-w-0 gap-2">
@@ -173,11 +175,8 @@ export function StudyPlanBatchDialog({ rows, calendar, today, placementStartsOn,
             <NativeSelectOption value="previous_school">Tidigare skola</NativeSelectOption>
           </NativeSelect>
         </div>
-        {source === 'previous_school' && <div className="grid min-w-0 gap-2">
-          <Label htmlFor={id + '-reference'}>Källreferens (UUID)</Label>
-          <Input id={id + '-reference'} className="min-h-[var(--control-height)]" value={reference} maxLength={36}
-            disabled={disabled} spellCheck={false} onChange={event => setReference(event.target.value)} />
-        </div>}
+        {previousSchoolReference && <StudyPlanPreviousSchoolReference id={id + '-reference'} value={reference}
+          error={previousSchoolReference.error} disabled={disabled} onChange={setReference} />}
       </div>}
       <div className="grid min-w-0 gap-2">
         <h3 id={id + '-review'} className="font-semibold">Granska markerade rader</h3>

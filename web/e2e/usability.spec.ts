@@ -695,14 +695,19 @@ test('Studieplan i BF26 visar faktisk start, uppföljningsbehov och gällande re
   await page.goto(`${base}?vy=elever`);
   await openStudyPlan(page, studyPreviewPupils.bf);
   const level = studyLevelRow(page, fixture.levelName);
+  const overdue = level.getByRole('button', { name: `Planerat slut passerat för ${fixture.levelName}`, exact: true });
   await expect(level.getByText('Påbörjad', { exact: true })).toBeVisible();
-  await expect(level.getByText('Behöver följas upp', { exact: true })).toBeVisible();
+  await expect(overdue).toBeVisible();
   await expect(level.getByText('2026-08-19', { exact: true })).toBeVisible();
-  const source = page.getByRole('definition').filter({ hasText: /^Skolans registrering$/u });
+  const source = page.getByRole('definition').filter({ hasText: /^2026-08-19 · Skolans registrering$/u });
   await expect(source).toHaveCount(0);
   await page.getByRole('button', { name: /^Behöver följas upp/u }).click();
   await expect(studyLevelRow(page, fixture.diplomaWorkName)).toHaveCount(0);
-  await level.getByRole('button', { name: `Visa detaljer för ${fixture.levelName}`, exact: true }).press('Enter');
+  await overdue.press('Enter');
+  await expect(page.getByText(/^Planerat slut var 2026-10-01\.$/u)).toBeFocused();
+  await expect(page.getByText('Faktiskt slut är inte registrerat.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Registrera faktiskt slut', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ändra planerat slut', exact: true })).toBeVisible();
   await expect(source).toBeVisible();
   const exception = page.locator('summary').filter({ hasText: /^Rätta eller registrera studiehändelse$/u });
   await expect(exception).toBeVisible();
@@ -726,7 +731,7 @@ test('Studieplan i BF26 visar faktisk start, uppföljningsbehov och gällande re
   await expect(page.getByText(/^2026-08-19/u)).toBeVisible();
   await expect(page.getByText('Omfattning 50 poäng', { exact: true })).toBeVisible();
   await expect(page.getByText('Beslutet anger omfattningen för studieplanen.', { exact: true })).toBeVisible();
-  await expect(level.getByText('Behöver följas upp', { exact: true })).toHaveCount(0);
+  await expect(overdue).toHaveCount(0);
   await fits(page);
   await page.getByRole('region', { name: `Studieplan för ${studyPreviewPupils.bf.unitName}`, exact: true })
     .screenshot({ path: info.outputPath('studieplan-reducerad.png') });
@@ -734,7 +739,44 @@ test('Studieplan i BF26 visar faktisk start, uppföljningsbehov och gällande re
   await page.getByLabel('Visa vad som gällde den', { exact: true }).fill('2026-10-11');
   await page.getByRole('button', { name: 'Läs på datum', exact: true }).click();
   await expect(page.getByText('Reducerad', { exact: true })).toHaveCount(0);
-  await expect(level.getByText('Behöver följas upp', { exact: true })).toBeVisible();
+  await expect(overdue).toBeVisible();
+  verify();
+});
+
+test('Studieplan följer upp passerat slut och skapar skolans referens', async ({ page }) => {
+  const verify = await mockApp(page, 'rektor', true);
+  const fixture = await mockStudyPlan(page, { pupil: studyPreviewPupils.bf, readRole: () => 'rektor', initial: 'published' });
+  await page.goto(`${base}?vy=elever`);
+  await openStudyPlan(page, studyPreviewPupils.bf);
+  const level = studyLevelRow(page, fixture.levelName);
+  const overdue = level.getByRole('button', { name: `Planerat slut passerat för ${fixture.levelName}`, exact: true });
+  await overdue.click();
+  await page.getByRole('button', { name: 'Registrera faktiskt slut', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Följ upp avslut', exact: true });
+  const end = form.getByLabel('Faktiskt slutdatum', { exact: true });
+  const source = form.getByLabel('Uppgiftskälla', { exact: true });
+  const reference = form.getByRole('textbox', { name: 'Källreferens från tidigare skola' });
+  await expect(end).toBeFocused();
+  await expect(end).toHaveValue('');
+  await expect(reference).toHaveCount(0);
+  await source.selectOption('previous_school');
+  await expect(reference).toBeVisible();
+  await reference.fill('okänd');
+  await end.fill('2026-10-06');
+  const save = form.getByRole('button', { name: 'Registrera avslut', exact: true });
+  await save.click();
+  await expect(form.getByText(/Källreferensen ska vara ett giltigt UUID/u)).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await source.selectOption('school_record');
+  await expect(reference).toHaveCount(0);
+  await save.click();
+  await expect(level.getByText('Avslutad', { exact: true })).toBeVisible();
+  await expect(overdue).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(1);
+  expect(fixture.commands[0]).toMatchObject({ action: 'record_actual', payload: { event: {
+    kind: 'completed', on: '2026-10-06', source: { kind: 'school_record', id: expect.stringMatching(/^[0-9a-f-]{36}$/u) },
+  } } });
+  await fits(page);
   verify();
 });
 

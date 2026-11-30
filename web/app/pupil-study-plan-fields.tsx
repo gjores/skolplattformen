@@ -332,46 +332,90 @@ export function StudyPlanEditor({ snapshot, availableLevels, disabled, onSave, o
   </form>;
 }
 
-export function StudyPlanActualForm({ level, attempt, today, disabled, onRecord, confirmStart }: {
+export const studyPlanActualDateLabels: Record<StudyPlanEvent['kind'], string> = {
+  started: 'Faktiskt startdatum', completed: 'Faktiskt slutdatum', interrupted: 'Datum för avbrott',
+};
+
+const studyPlanActualSaveLabels: Record<StudyPlanEvent['kind'], string> = {
+  started: 'Registrera start', completed: 'Registrera avslut', interrupted: 'Registrera avbrott',
+};
+
+export function parseStudyPlanPreviousSchoolReference(value: string): { id: string; error: null } | { id: null; error: string } {
+  const reference = value.trim();
+  if (!reference) return { id: null, error: 'Ange källreferensen från den tidigare skolans underlag.' };
+  try {
+    return { id: studyPlanUuid(reference), error: null };
+  } catch {
+    return { id: null, error: 'Källreferensen ska vara ett giltigt UUID. Kontrollera referensen i underlaget.' };
+  }
+}
+
+export function StudyPlanPreviousSchoolReference({ id, value, error, showError, disabled, onChange }: {
+  id: string; value: string; error: string | null; showError?: boolean; disabled: boolean; onChange: (value: string) => void;
+}) {
+  const [touched, setTouched] = useState(false);
+  const errorMessage = touched || showError ? error : null;
+  return <Labelled id={id} label="Källreferens från tidigare skola">
+    <Input id={id} className={control} value={value} autoComplete="off" spellCheck={false} required
+      aria-describedby={id + '-hint' + (errorMessage ? ' ' + id + '-error' : '')}
+      aria-invalid={errorMessage ? true : undefined} disabled={disabled}
+      onBlur={() => setTouched(true)} onChange={event => onChange(event.target.value)} />
+    <p id={id + '-hint'} className="text-sm text-muted-foreground">
+      Ange referensen för uppgiften i den tidigare skolans underlag. Du behöver identifieraren på 36 tecken (UUID).
+    </p>
+    {errorMessage && <p id={id + '-error'} className="validation-warning" role="alert">{errorMessage}</p>}
+  </Labelled>;
+}
+
+export function StudyPlanActualForm({ level, attempt, today, disabled, onRecord, confirmStart, confirmEnd: requestedEnd }: {
   level: StudyPlanLevel; attempt: StudyPlanAttempt; today: string; disabled: boolean; onRecord: (payload: StudyPlanActualEdit) => void;
   confirmStart?: { dateId: string; earliest: string; suggestedOn?: string; onCancel: () => void };
+  confirmEnd?: { dateId: string; earliest: string; latest?: string; onCancel: () => void };
 }) {
   const id = useId();
-  const dateId = confirmStart?.dateId ?? id + '-date';
-  const suggestedOn = confirmStart?.suggestedOn;
   const canEnd = attempt.actual.start !== null || attempt.actual.certainty === 'unknown';
+  const confirmEnd = canEnd ? requestedEnd : undefined;
+  const dateId = confirmStart?.dateId ?? confirmEnd?.dateId ?? id + '-date';
+  const referenceId = id + '-ref';
+  const suggestedOn = confirmStart?.suggestedOn;
   const [kind, setKind] = useState<StudyPlanEvent['kind']>(!confirmStart && canEnd ? 'completed' : 'started');
-  const [on, setOn] = useState(confirmStart ? '' : today);
+  const [on, setOn] = useState(confirmStart || confirmEnd ? '' : today);
   const [sourceKind, setSourceKind] = useState<StudyPlanEvent['source']['kind']>('school_record');
   const [reference, setReference] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [showReferenceError, setShowReferenceError] = useState(false);
+  const previousSchool = sourceKind === 'previous_school';
+  const previousSchoolReference = previousSchool ? parseStudyPlanPreviousSchoolReference(reference) : null;
+  const earliest = confirmStart?.earliest ?? (confirmEnd && !previousSchool ? confirmEnd.earliest : undefined)
+    ?? (kind !== 'started' ? attempt.actual.start?.on : undefined);
+  const endLimit = kind === 'started' ? attempt.actual.end?.on : !previousSchool ? confirmEnd?.latest : undefined;
+  const latest = endLimit && endLimit < today ? endLimit : today;
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
     setError(null);
-    let sourceId: string;
-    try {
-      sourceId = reference.trim() ? studyPlanUuid(reference.trim()) : sourceKind === 'school_record' ? crypto.randomUUID() : studyPlanUuid('');
-    } catch {
-      setError('Ange källans referens som ett giltigt UUID.');
-      return;
-    }
     try {
       studyPlanDate(on);
-      if (on > today || (confirmStart && on < confirmStart.earliest) || (kind === 'started' && attempt.actual.end && on > attempt.actual.end.on)
-        || (kind !== 'started' && attempt.actual.start && on < attempt.actual.start.on)) throw new Error();
+      if (on > latest || (earliest && on < earliest)) throw new Error();
     } catch {
-      setError('Kontrollera datumet mot den registrerade studietiden och dagens datum.');
+      setError(on ? 'Kontrollera datumet mot den registrerade studietiden och dagens datum.' : 'Ange datum för händelsen.');
+      document.getElementById(dateId)?.focus();
       return;
     }
+    if (previousSchoolReference?.error) {
+      setShowReferenceError(true);
+      document.getElementById(referenceId)?.focus();
+      return;
+    }
+    const sourceId = previousSchoolReference?.id ?? crypto.randomUUID();
     onRecord({ levelId: level.id, attemptId: attempt.id, event: { kind, on, source: { kind: sourceKind, id: sourceId } } });
   }
 
   if (confirmStart) return <form className="min-w-0 space-y-3" aria-label="Bekräfta faktisk start" onSubmit={submit}>
     <p className="text-sm text-muted-foreground">Ange den dag eleven faktiskt började på nivån.</p>
-    <Labelled id={dateId} label="Faktiskt startdatum">
-      <DatePicker id={dateId} value={on} min={confirmStart.earliest} max={today} required disabled={disabled} onValueChange={setOn} />
+    <Labelled id={dateId} label={studyPlanActualDateLabels.started}>
+      <DatePicker id={dateId} value={on} min={earliest} max={latest} required disabled={disabled} onValueChange={setOn} />
     </Labelled>
     {suggestedOn && on !== suggestedOn &&
       <Button type="button" className={action} variant="outline" disabled={disabled}
@@ -385,33 +429,32 @@ export function StudyPlanActualForm({ level, attempt, today, disabled, onRecord,
     </div>
   </form>;
 
-  return <form className="min-w-0 space-y-3" aria-label="Registrera studiehändelse" onSubmit={submit} noValidate>
+  return <form className="min-w-0 space-y-3" aria-label={confirmEnd ? 'Följ upp avslut' : 'Registrera studiehändelse'} onSubmit={submit} noValidate>
     <Labelled id={id + '-kind'} label="Händelse">
       <NativeSelect id={id + '-kind'} className={selectClass} value={kind} disabled={disabled}
-        onChange={event => setKind(event.target.value as typeof kind)}>
-        <NativeSelectOption value="started">Faktisk start</NativeSelectOption>
+        onChange={event => { setKind(event.target.value as typeof kind); setError(null); }}>
+        {!confirmEnd && <NativeSelectOption value="started">Faktisk start</NativeSelectOption>}
         {canEnd && <><NativeSelectOption value="completed">Faktiskt avslut</NativeSelectOption><NativeSelectOption value="interrupted">Avbrott</NativeSelectOption></>}
       </NativeSelect>
     </Labelled>
-    <Labelled id={dateId} label="Datum för studiehändelse">
-      <DatePicker id={dateId} value={on} max={today} required disabled={disabled} onValueChange={setOn} />
+    <Labelled id={dateId} label={studyPlanActualDateLabels[kind]}>
+      <DatePicker id={dateId} value={on} min={earliest} max={latest} required disabled={disabled}
+        onValueChange={date => { setOn(date); setError(null); }} />
     </Labelled>
     <Labelled id={id + '-source'} label="Uppgiftskälla">
       <NativeSelect id={id + '-source'} className={selectClass} value={sourceKind} disabled={disabled}
-        onChange={event => setSourceKind(event.target.value as typeof sourceKind)}>
+        onChange={event => { setSourceKind(event.target.value as typeof sourceKind); setShowReferenceError(false); setError(null); }}>
         <NativeSelectOption value="school_record">Skolans registrering</NativeSelectOption>
         <NativeSelectOption value="previous_school">Tidigare skola</NativeSelectOption>
       </NativeSelect>
     </Labelled>
-    <Labelled id={id + '-ref'} label="Källreferens">
-      <Input id={id + '-ref'} className={control} value={reference} maxLength={36} autoComplete="off" spellCheck={false}
-        aria-describedby={id + '-ref-hint'} disabled={disabled} onChange={event => setReference(event.target.value)} />
-    </Labelled>
-    <p id={id + '-ref-hint'} className="text-sm text-muted-foreground">
-      {sourceKind === 'school_record' ? 'Lämna tomt för att skapa en referens för skolans registrering.' : 'Ange tidigare skolans referens (UUID).'}
-    </p>
+    {previousSchoolReference && <StudyPlanPreviousSchoolReference id={referenceId} value={reference} error={previousSchoolReference.error}
+      showError={showReferenceError} disabled={disabled} onChange={setReference} />}
     <FormError message={error} />
-    <Button type="submit" className={action} disabled={disabled}>Registrera studiehändelse</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" className={action} disabled={disabled || (!!confirmEnd && !on)}>{studyPlanActualSaveLabels[kind]}</Button>
+      {confirmEnd && <Button type="button" className={action} variant="outline" disabled={disabled} onClick={confirmEnd.onCancel}>Avbryt</Button>}
+    </div>
   </form>;
 }
 

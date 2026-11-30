@@ -86,7 +86,11 @@ I **Ämnesnivåer och gymnasiearbete** kan du söka på ämne eller kod, filtrer
 
 Välj **Ändra markerade** och granska hela urvalet. För planerade datum väljer du start, slut eller båda. Ange termin, exakt datum eller **Ej planerat**. Välj **Lägg in planerade datum** och sedan **Spara ändringar** i tabellen. För en faktisk start, ett faktiskt avslut eller ett avbrott anger du det bekräftade datumet och väljer **Spara studiehändelser**. Om någon rad behöver rättas visas den före sparandet. Händelserna sparas tillsammans i en version av studieplanen.
 
-I tabellen visas planerade datum, faktiska datum och status. Öppna radens detaljer för att se källan till en registrerad händelse. Vid en rättelse eller ett undantag väljer du **Rätta eller registrera studiehändelse** och anger det faktiska datumet. En nivå som väntar på start visas som **Kommande**. Den registrerade starten ger **Påbörjad** och det registrerade avslutet ger **Avslutad** eller **Avbruten**. Välj **Behöver följas upp** för att visa nivåer vars exakta planerade slutdatum har passerat och som behöver kontrolleras.
+I tabellen visas planerade datum, faktiska datum och status. Öppna radens detaljer för att se datum och källa för registrerad start och avslut. En registrerad start ger **Påbörjad**. Ett registrerat avslut ger **Avslutad** eller **Avbruten**.
+
+Välj **Behöver följas upp** för att visa nivåer vars exakta planerade slut har passerat och där ett avslut ännu saknas. När du visar ett framtida läsår jämförs slutdatumet med dagens datum. Vid historisk läsning används det valda historiska datumet. Klicka på **Planerat slut passerat** på raden. Kontrollera om eleven har avslutat nivån, avbrutit den eller fortfarande läser den. Registrera det bekräftade faktiska datumet eller ändra det planerade slutet om undervisningen fortsätter längre än planerat.
+
+Välj **Rätta eller registrera studiehändelse** för andra rättelser. Vid **Skolans registrering** skapar systemet källreferensen automatiskt. Om uppgiften kommer från **Tidigare skola** använder du referensen från överlämningen.
 
 När eleven har undervisning på nivån i det publicerade schemat visas **Schemalagd nu** under den aktuella passperioden. Första passets datum kan användas som planerad start. Välj **Använd första passets datum**, kontrollera perioden och spara ändringen.
 
