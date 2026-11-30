@@ -237,12 +237,16 @@ export async function mockStudyPlan(page: Page, options: {
       }
       case 'record_actual': {
         const payload = command.payload;
-        const row = content.levels.find(level => level.id === payload.levelId)?.attempts.find(attempt => attempt.id === payload.attemptId);
-        expect(row).toBeDefined();
-        const { kind, ...fact } = payload.event;
-        if (kind === 'started') row!.actual.start = fact;
-        else row!.actual.end = { kind, ...fact };
-        if (snapshots.at(-1)?.state === 'current') effectiveOn = on;
+        for (const edit of 'events' in payload ? payload.events : [payload]) {
+          const row = content.levels.find(level => level.id === edit.levelId)?.attempts.find(attempt => attempt.id === edit.attemptId);
+          expect(row).toBeDefined();
+          const { kind, ...fact } = edit.event;
+          if (kind === 'started') {
+            row!.actual.start = fact;
+            row!.actual.certainty = 'recorded';
+          } else row!.actual.end = { kind, ...fact };
+        }
+        if (snapshots.at(-1)?.state === 'current') effectiveOn = snapshots.at(-1)!.effectiveOn;
         break;
       }
       case 'record_decision':

@@ -10,6 +10,7 @@ import {
 
 export { StudyPlanContractError } from './study-plan-model.ts';
 export const STUDY_PLAN_CONTRACT_VERSION = 'individual_study_plan_v1' as const;
+export const STUDY_PLAN_ROW_EDIT_LIMIT = 1500;
 export const STUDY_PLAN_ACTIONS = ['prepare_draft', 'update_planned_dates', 'record_actual', 'record_decision', 'record_dialogue', 'make_current'] as const;
 export type StudyPlanAction = typeof STUDY_PLAN_ACTIONS[number];
 export type StudyPlanScope = { contractVersion: typeof STUDY_PLAN_CONTRACT_VERSION; unitId: string; pupilId: string; placementId: string };
@@ -25,6 +26,7 @@ export type StudyPlanDraftEdit = {
   distanceTeaching?: StudyPlanDistanceTeaching;
 };
 export type StudyPlanEvent = { kind: 'started' | 'completed' | 'interrupted' } & StudyFact;
+export type StudyPlanActualEdit = { levelId: string; attemptId: string; event: StudyPlanEvent };
 export type StudyPlanCommand = StudyPlanScope & {
   commandId: string;
   expectedRevision: number;
@@ -32,7 +34,7 @@ export type StudyPlanCommand = StudyPlanScope & {
 } & (
   | { action: 'prepare_draft'; payload: StudyPlanDraftEdit }
   | { action: 'update_planned_dates'; payload: { dates: StudyPlanDateEdit[] } }
-  | { action: 'record_actual'; payload: { levelId: string; attemptId: string; event: StudyPlanEvent } }
+  | { action: 'record_actual'; payload: StudyPlanActualEdit | { events: StudyPlanActualEdit[] } }
   | { action: 'record_decision'; payload: { decision: StudyPlanDecision } }
   | { action: 'record_dialogue'; payload: { on: string } }
   | { action: 'make_current'; payload: { effectiveOn: string } }
@@ -183,7 +185,7 @@ function parseDateEdit(value: unknown): StudyPlanDateEdit {
   return { levelId: studyPlanUuid(r.levelId), attemptId: studyPlanUuid(r.attemptId), plannedStart, plannedEnd };
 }
 function parseDateEdits(value: unknown): StudyPlanDateEdit[] {
-  return studyPlanUnique(studyPlanList(value, parseDateEdit, 1500), item => item.attemptId);
+  return studyPlanUnique(studyPlanList(value, parseDateEdit, STUDY_PLAN_ROW_EDIT_LIMIT), item => item.attemptId);
 }
 function parseDraft(value: unknown): StudyPlanDraftEdit {
   const r = studyPlanFields(value, ['dates'], ['selections', 'confirmedChoiceIds', 'apprenticeship', 'compulsorySchoolSubjects', 'distanceTeaching', 'requireSharedSwedish']);
@@ -205,6 +207,15 @@ function parseDraft(value: unknown): StudyPlanDraftEdit {
   if (Object.hasOwn(r, 'distanceTeaching')) edit.distanceTeaching = parseStudyPlanDistanceTeaching(r.distanceTeaching);
   return edit;
 }
+function parseActualEdit(value: unknown): StudyPlanActualEdit {
+  const edit = studyPlanFields(value, ['levelId', 'attemptId', 'event']);
+  const event = studyPlanFields(edit.event, ['kind', 'on', 'source']);
+  return { levelId: studyPlanUuid(edit.levelId), attemptId: studyPlanUuid(edit.attemptId), event: {
+    kind: studyPlanEnum(event.kind, ['started', 'completed', 'interrupted']),
+    on: studyPlanDate(event.on), source: parseStudyFactSource(event.source),
+  } };
+}
+
 export function parseStudyPlanCommand(value: unknown): StudyPlanCommand {
   const r = studyPlanFields(value, [...scopeFields, 'commandId', 'expectedRevision', 'expectedSourceToken', 'action', 'payload']);
   const base = {
@@ -221,10 +232,13 @@ export function parseStudyPlanCommand(value: unknown): StudyPlanCommand {
       return { ...base, action, payload: { dates } };
     }
     case 'record_actual': {
-      const p = studyPlanFields(r.payload, ['levelId', 'attemptId', 'event']);
-      const e = studyPlanFields(p.event, ['kind', 'on', 'source']);
-      const event = { kind: studyPlanEnum(e.kind, ['started', 'completed', 'interrupted']), on: studyPlanDate(e.on), source: parseStudyFactSource(e.source) };
-      return { ...base, action, payload: { levelId: studyPlanUuid(p.levelId), attemptId: studyPlanUuid(p.attemptId), event } };
+      const payload = studyPlanFields(r.payload, [], ['levelId', 'attemptId', 'event', 'events']);
+      if (!Object.hasOwn(payload, 'events')) return { ...base, action, payload: parseActualEdit(payload) };
+      const { events: rawEvents } = studyPlanFields(payload, ['events']);
+      const events = studyPlanUnique(studyPlanList(rawEvents, parseActualEdit, STUDY_PLAN_ROW_EDIT_LIMIT),
+        edit => edit.attemptId + (edit.event.kind === 'started' ? ':start' : ':end'));
+      if (!events.length) invalidStudyPlan();
+      return { ...base, action, payload: { events } };
     }
     case 'record_decision': {
       const p = studyPlanFields(r.payload, ['decision']);
@@ -266,6 +280,15 @@ export function parseStudyPlanCommandReply(value: unknown, request: StudyPlanCom
         const attempt = level?.attempts.find(attempt => attempt.id === edit.attemptId);
         if (!attempt || JSON.stringify(attempt.plannedStart) !== JSON.stringify(edit.plannedStart)
           || JSON.stringify(attempt.plannedEnd) !== JSON.stringify(edit.plannedEnd)) invalidStudyPlan();
+      }
+    }
+    if (request.action === 'record_actual' && 'events' in request.payload) {
+      for (const { levelId, attemptId, event } of request.payload.events) {
+        const level = receipt.snapshot.content.levels.find(level => level.id === levelId);
+        const actual = level?.attempts.find(attempt => attempt.id === attemptId)?.actual;
+        const fact = event.kind === 'started' ? actual?.start : actual?.end;
+        if (fact?.on !== event.on || fact.source.kind !== event.source.kind || fact.source.id !== event.source.id
+          || (event.kind === 'started' ? actual?.certainty !== 'recorded' : actual?.end?.kind !== event.kind)) invalidStudyPlan();
       }
     }
     return { ...base, status, receipt };

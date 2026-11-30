@@ -965,6 +965,41 @@ export async function verifyIndividualStudyPlanSql(out) {
     stage = 'individuellt svenskämne och mottagandeutkast';
     await verifyIntake({ db, f, school: sa, read, send, check });
 
+    stage = 'flera faktiska studiehändelser';
+    const draftBeforeBatch = (await read('principalB', bf)).result;
+    const batchCurrent = saved(await send('principalB', commandFor(bf, draftBeforeBatch, 'make_current', { effectiveOn: currentDay })));
+    const batchBasis = (await read('principalB', bf)).result;
+    const [batchLevel, batchSecond] = [batchCurrent.content.levels[0], batchCurrent.content.levels.at(-1)];
+    assert.ok(batchLevel.attempts[0].actual.end, 'historiskt avslut finns före rättelse');
+    const fact = (level, kind, on) => ({ levelId: level.id, attemptId: level.attempts[0].id,
+      event: { kind, on, source: { kind: 'school_record', id: randomUUID() } } });
+    const events = [fact(batchLevel, 'completed', '2026-11-13'), fact(batchSecond, 'started', '2026-11-12'),
+      fact(batchLevel, 'started', '2026-11-11')];
+    assert.ok(batchLevel.attempts[0].actual.end.on < events[2].event.on, 'ny start ligger efter det tidigare slutet');
+    const batch = commandFor(bf, batchBasis, 'record_actual', { events });
+    const checkpoint = await tableHashes(db, ownTableNames);
+    await denied(() => send('principalA', batch));
+    await denied(() => send('principalB', { ...batch, payload: { events: [events[1], events[1]] } }), '22023');
+    await denied(() => send('principalB', { ...batch, payload: { events: [events[2], { ...events[0],
+      event: { ...events[0].event, on: '2026-11-10' } }] } }), '22023');
+    await denied(() => send('principalB', { ...batch, payload: { events: [events[2], { ...events[1],
+      event: { ...events[1].event, on: '9999-01-01' } }] } }), '22023');
+    assert.deepEqual(await tableHashes(db, ownTableNames), checkpoint, 'ogiltig händelse sparar ingen del eller kvitto');
+    const reply = await send('principalB', batch);
+    const next = saved(reply);
+    assert.equal(next.revision, batchCurrent.revision + 1);
+    assert.equal(next.effectiveOn, batchCurrent.effectiveOn);
+    assert.equal(next.planId, batchCurrent.planId);
+    assert.deepEqual(next.content.levels[0].attempts[0].actual, {
+      certainty: 'recorded', start: { on: events[2].event.on, source: events[2].event.source }, end: events[0].event,
+    });
+    assert.equal(next.content.levels.at(-1).attempts[0].actual.start.on, events[1].event.on);
+    assert.deepEqual((await read('principalB', bf, { view: 'history', revision: batchCurrent.revision })).result.version, batchCurrent);
+    assert.deepEqual(await send('principalB', batch), reply);
+    assert.deepEqual((await status('principalB', bf, batch.commandId)).receipt, reply.receipt);
+    conflict(await send('principalB', { ...batch, commandId: randomUUID() }), 'revision');
+    check('Tre faktiska händelser, inklusive rättelse av start och slut, sparas atomiskt på samma gällande plan. Historik, behörighet och kvitto bevaras.');
+
     report.status = 'PASS';
   } catch (error) {
     report.failure = { stage, code: error.code ?? 'ASSERTION', hint: error.hint ?? null };

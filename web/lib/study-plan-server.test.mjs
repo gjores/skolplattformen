@@ -657,3 +657,40 @@ test('gruppmedlemskap lämnas bara till läsare som begär fältet och förstås
   assert.throws(() => parseStudyPlanIntakeRow({ ...basic, groupMemberships: [{ ...membership, startsOn: '2027-06-11' }] }));
   assert.throws(() => parseStudyPlanIntakeRow({ ...basic, groupMemberships: [{ ...membership, subject: 'SVEN' }] }));
 });
+
+test('flera faktiska händelser i ett kommando verifieras mot en revision och exakt kvitto', async () => {
+  const content = baseContent();
+  const edits = content.levels.map((level, i) => ({ levelId: level.id, attemptId: level.attempts[0].id,
+    event: { kind: 'started', on: '2026-10-01', source: { kind: 'school_record', id: id(73 + i) } } }));
+  const input = command('record_actual', { events: edits }, 3);
+  const altered = structuredClone(content);
+  for (const [i, { event }] of edits.entries()) {
+    altered.levels[i].attempts[0].actual.start = { on: event.on, source: event.source };
+  }
+  reset({ command: ({ command: passed, content: prepared, keepCurrentActual }) => {
+    assert.deepEqual(passed, input);
+    assert.equal(prepared, null);
+    assert.equal(keepCurrentActual, true);
+    return okReply(passed, revision(4, altered, true));
+  } }, { fn: 'administrator' });
+  const response = await write(post('kommando', input));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).receipt.snapshot.revision, 4);
+  assert.equal(state.calls.length, 1);
+  assert.equal(state.writes.length, 1);
+
+  reset({ command: ({ command: passed }) => okReply(passed, revision(4, content, true)) });
+  const rejectedReceipt = await write(post('kommando', input));
+  assert.equal(rejectedReceipt.status, 500);
+  assert.equal((await rejectedReceipt.json()).code, 'audit_unavailable');
+  assert.equal(state.writes.length, 0);
+
+  const repeatedEnd = kind => ({ ...edits[0], event: { ...edits[0].event, kind } });
+  for (const payload of [{ events: [] }, { events: [edits[0], edits[0]] },
+    { events: ['completed', 'interrupted'].map(repeatedEnd) }, { ...edits[0], events: edits }]) {
+    reset();
+    const denied = await write(post('kommando', { ...input, payload }));
+    assert.equal(denied.status, 400);
+    assert.equal(state.calls.length, 0);
+  }
+});
