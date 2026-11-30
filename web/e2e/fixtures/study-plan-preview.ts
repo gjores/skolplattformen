@@ -152,6 +152,19 @@ export async function mockStudyPlan(page: Page, options: {
   await page.route('**/api/studieplaner/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname, body = request.postDataJSON();
     expect(request.method()).toBe('POST');
+    if (path === '/api/studieplaner/mottagande') {
+      expect(body.action).toBe('read');
+      expect(body.unitId).toBe(pupil.unitId);
+      expect(body.pupils).toEqual([{ pupilId: pupil.id, placementId: pupil.placementId }]);
+      if (!allowed) return route.fulfill({ status: 403, json: { code: 'forbidden', correlationId: 'synthetic-study-plan' }, headers });
+      const latest = snapshots.at(-1);
+      return route.fulfill({ headers, json: { canConfirmAssessment: readRole() === 'rektor', rows: [{
+        pupilId: pupil.id, placementId: pupil.placementId, groupSubjects: [],
+        swedish: { revision: 0, subject: null, assessment: null, effectiveOn: null },
+        plan: { planId: latest?.planId ?? null, revision: latest?.revision ?? 0,
+          status: latest ? latest.state === 'current' ? 'current' : 'needs_completion' : 'none' },
+      }] } });
+    }
     expect({ unitId: body.unitId, pupilId: body.pupilId, placementId: body.placementId }).toEqual({ unitId: pupil.unitId, pupilId: pupil.id, placementId: pupil.placementId });
     if (!allowed) return route.fulfill({ status: 403, json: { code: 'forbidden', correlationId: 'synthetic-study-plan' }, headers });
 

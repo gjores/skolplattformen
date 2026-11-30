@@ -3,18 +3,19 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "05.3"
 current_phase_name: Klassorganisation
-current_plan: "Avvikande svenskgrupp kan följas upp från elevkortet på 3012."
+current_plan: "SP-12 nivåtabell med filter, sortering och batchredigering installerad på 3012."
 status: in_progress
-stopped_at: "Gruppdialog och schemavägar verifierade efter appbyte på 3012. Verksamhetens användarprov återstår."
+stopped_at: "Sökning, sortering och batchurval verifierade efter appbyte på 3012. Skyddade skrivprov på dator och telefon passerade i isolerad miljö."
 last_updated: "2026-11-30"
 last_activity: 2026-11-30
-last_activity_desc: "Gruppdialogen installerad på 3012 med tidigare schemavägar och verksamhetsdata bevarade."
+last_activity_desc: "SP-12 installerad på 3012 med befintliga studieplaner, övriga verksamhetsdata och schemavägar bevarade."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
-elevmottagande_runtime_revision: a1d415004cdf447300cba1fa034cabe9fe8de196
+elevmottagande_runtime_revision: e32a0eba4c3eca116f2929d3156a75310daa20f8
 elevmottagande_rektor_migration: "20261127152000"
 elevmottagande_group_dialog_migration: "20261130100000"
-study_plan_trial_revision: 7aa66ed3e1bfcac723156317b42967e3b3c65b2f
-study_plan_trial_status: schema_publication_installed_awaiting_user_trial
+study_plan_trial_revision: e32a0eba4c3eca116f2929d3156a75310daa20f8
+study_plan_trial_status: level_table_installed_awaiting_user_trial
+study_plan_actual_batch_migration: "20261130120000"
 state_head: 13700ccb1cf54462a80a8c7a1866a46defb57a80
 progress:
   total_phases: 8
@@ -27,7 +28,7 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: a1d415004cdf447300cba1fa034cabe9fe8de196
+schema_runtime_revision: e32a0eba4c3eca116f2929d3156a75310daa20f8
 schema_candidate_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
 schema_candidate_status: swedish_groups_app_and_migration_verified_with_synthetic_planning
 schema_motor_contract_version: 5
