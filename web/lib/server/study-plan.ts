@@ -24,7 +24,7 @@ function authorize(ctx: StudyPlanAuthority) {
   requireSyntheticMandates();
 }
 
-async function query(run: () => Promise<StudyPlanDbRow[]>) {
+async function query<T extends StudyPlanDbRow>(run: () => Promise<T[]>) {
   try { return await run(); }
   catch (error) {
     const mapped = mandateSqlFailure(error);
@@ -89,19 +89,24 @@ export async function readStudyPlan(tx: Tx, ctx: StudyPlanAuthority, request: St
     const waitingForSwedish = swedish
       ? swedish.subject === null || swedish.assessment === 'pending' || !!body.draft && body.draft.content.source.swedishSubject?.revision !== swedish.revision
       : latest?.content.sourceIssues.some(issue => issue.code === 'swedish_subject_required');
-    const schedule = [];
+    const schedule = [], uncoveredSchedule = [];
     for (const snapshot of [body.current, body.draft]) {
-      if (!snapshot || !snapshot.content.levels.some(level => level.kind === 'gy25_level' && level.attempts.length === 1)) continue;
+      if (!snapshot?.content.levels.length) continue;
       const input = { contractVersion: request.contractVersion, unitId: request.unitId, pupilId: request.pupilId,
         placementId: request.placementId, planId: snapshot.planId, revision: snapshot.revision, on: request.on };
-      const rows = await query(() => tx<StudyPlanDbRow[]>`select public.schema_study_schedule(${tx.json(input)}) as result`);
+      const rows = await query(() => tx<(StudyPlanDbRow & { uncovered: unknown })[]>`
+        select public.schema_study_schedule(${tx.json(input)}) as result,
+          public.schema_study_uncovered(${tx.json(input)}) as uncovered`);
       if (rows.length !== 1) throw new AuditUnavailable();
       schedule.push(...studyPlanList(rows[0].result, item => ({
         ...studyPlanFields(item, ['levelId', 'attemptId', 'firstPassOn', 'scheduledNow']), revision: snapshot.revision,
       }), 500));
+      uncoveredSchedule.push(...studyPlanList(rows[0].uncovered, item => ({
+        ...studyPlanFields(item, ['levelId', 'attemptId'], ['reason']), revision: snapshot.revision,
+      }), 1500));
     }
     const scoped = parseStudyPlanReadReply({ ...body, ...projection, canMakeCurrent: body.canMakeCurrent && !waitingForSwedish,
-      ...(schedule.length ? { schedule } : {}) }, request);
+      ...(schedule.length ? { schedule } : {}), ...(uncoveredSchedule.length ? { uncoveredSchedule } : {}) }, request);
     return { body: scoped, event: event('individual_study_plan_read', request) };
   } catch (error) {
     if (error instanceof Deny) throw error;

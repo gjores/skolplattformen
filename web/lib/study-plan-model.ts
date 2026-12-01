@@ -48,9 +48,10 @@ export type StudyPlanLevelRef = {
 };
 export type StudyPlanCatalogLevel = StudyPlanLevelRef & { label: string; points: number; choiceIds?: string[] };
 
-export type StudyFactSource = { kind: 'school_record' | 'previous_school'; id: string };
+export type StudyManualFactSource = { kind: 'school_record' | 'previous_school'; id: string };
+export type StudyFactSource = StudyManualFactSource | { kind: 'published_schedule'; id: string };
 export type StudyFact = { on: string; source: StudyFactSource };
-export type StudyEnd = StudyFact & { kind: 'completed' | 'interrupted' };
+export type StudyEnd = StudyFact & { kind: 'completed' | 'interrupted'; source: StudyManualFactSource };
 export type StudyPlanAttempt = {
   id: string;
   plannedStart: PlannedStudyDate;
@@ -219,17 +220,20 @@ export function studyPlanLevelKey(level: {
 }): string {
   return JSON.stringify([level.kind ?? 'gy25_level', level.subjectCode, level.subjectVersion, level.itemCode, level.languageCode]);
 }
-export function parseStudyFactSource(value: unknown): StudyFactSource {
+export function parseStudyFactSource(value: unknown): StudyManualFactSource {
   const r = studyPlanFields(value, ['kind', 'id']);
   return { kind: studyPlanEnum(r.kind, ['school_record', 'previous_school']), id: studyPlanUuid(r.id) };
 }
 function parseFact(value: unknown): StudyFact {
   const r = studyPlanFields(value, ['on', 'source']);
-  return { on: studyPlanDate(r.on), source: parseStudyFactSource(r.source) };
+  const source = studyPlanFields(r.source, ['kind', 'id']);
+  return { on: studyPlanDate(r.on), source: {
+    kind: studyPlanEnum(source.kind, ['school_record', 'previous_school', 'published_schedule']), id: studyPlanUuid(source.id),
+  } };
 }
 function parseEnd(value: unknown): StudyEnd {
   const r = studyPlanFields(value, ['kind', 'on', 'source']);
-  return { kind: studyPlanEnum(r.kind, ['completed', 'interrupted']), ...parseFact({ on: r.on, source: r.source }) };
+  return { kind: studyPlanEnum(r.kind, ['completed', 'interrupted']), on: studyPlanDate(r.on), source: parseStudyFactSource(r.source) };
 }
 function parseStudyAttempt(value: unknown): StudyPlanAttempt {
   const r = studyPlanFields(value, ['id', 'plannedStart', 'plannedEnd', 'actual']);

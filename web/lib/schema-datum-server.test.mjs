@@ -66,7 +66,12 @@ const fake = globalThis.__schemaDatumServerTest = {
         contractVersion: 'study_group_v1', unitId: id(1), schoolYear: 2026, groups: [state.publicationGroup], memberships: [], pupils: [], classes: [],
       } } }];
     }
-    if (sql.includes('public.schema_publication')) {
+    if (sql.includes('public.schema_publication_coverage')) {
+      assert.equal(state.inTransaction, true);
+      return [{ result: { digest: 'sha256:' + (state.changedCoverage ? 'b' : 'a').repeat(64), pupilsChecked: 0,
+        pupilsWithoutPublishedLessons: 0, pupilsWithoutStudyPlan: 0, levelsWithoutPublishedLesson: 0, unresolvedLevels: 0, pupils: [] } }];
+    }
+    if (sql.includes('public.schema_publication(')) {
       const input = values[0];
       if (input.unitId !== id(1)) throw Object.assign(Error('scope denied'), { code: '42501' });
       if (input.action === 'publish') {
@@ -176,7 +181,7 @@ async function savedPublicationDraft({ moveLesson = false } = {}) {
     locks: [], intentional: [], datedOverrides, activityTypes: [] }));
   assert.equal(saved.status, 200, await saved.clone().text());
   const { id: draftId, revision, contentHash } = state.draft;
-  return { action: 'publish', unitId, schoolYear, period, draftId, revision, contentHash, commandId: id(119) };
+  return { action: 'publish', unitId, schoolYear, period, draftId, revision, contentHash, commandId: id(119), coverageDigest: 'sha256:' + 'a'.repeat(64) };
 }
 
 test('publicering använder bara aktuell sparad revision och exakta Gy25-källor och kan läsas om utan motorkontroll', async () => {
@@ -188,6 +193,19 @@ test('publicering använder bara aktuell sparad revision och exakta Gy25-källor
   state.role = 'rektor';
   assert.equal((await publicering(request(publication, { Origin: 'https://annan.example.test' }))).status, 403);
   assert.equal((await publicering(request({ ...publication, revision: publication.revision + 1 }))).status, 409);
+  const { coverageDigest, ...requestData } = publication;
+  const preview = await publicering(request({ ...requestData, action: 'preview' }));
+  assert.equal(preview.status, 200, await preview.clone().text());
+  const checked = await preview.json();
+  assert.equal(checked.publication, null);
+  assert.equal(checked.coverage.digest, coverageDigest);
+  assert.equal(state.publication, undefined);
+  state.changedCoverage = true;
+  const changed = await publicering(request(publication));
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).details.reason, 'schema_publication_coverage_changed');
+  assert.equal(state.publication, undefined);
+  state.changedCoverage = false;
   const published = await publicering(request(publication));
   assert.equal(published.status, 200, await published.clone().text());
   assert.equal((await published.json()).publication.draftId, publication.draftId);
@@ -197,6 +215,7 @@ test('publicering använder bara aktuell sparad revision och exakta Gy25-källor
     { kind: 'group', subjectCode: 'MODY', subjectVersion: 8, languageCode: 'fr' },
   ]);
   assert.equal(ht[0].days[0], '2026-08-17');
+  assert.deepEqual(ht[0].passes[0], { lessonId: ht[0].passes[0].lessonId, on: '2026-08-17', originalOn: '2026-08-17', startMin: 480 });
   assert.equal(ht[0].days.includes('2026-11-09'), false);
   assert.equal(ht[1].days[0], '2026-08-18');
   const validations = state.validations.length;
@@ -215,6 +234,7 @@ test('publicering räknar ett flyttat pass på det nya datumet och tar bort det 
   const track = state.tracks.find(track => track.languageCode === 'fr' && track.term === 'ht');
   assert.ok(track.days.includes('2026-11-04'));
   assert.equal(track.days.includes('2026-11-03'), false);
+  assert.ok(track.passes.some(pass => pass.originalOn === '2026-11-03' && pass.on === '2026-11-04'));
 });
 
 test('publicering rullas tillbaka vid auditfel och stoppas om källan ändras under daterad kontroll', async () => {

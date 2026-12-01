@@ -46,6 +46,7 @@ type ActionInput = StudyPlanCommand extends infer Command
   ? Command extends StudyPlanCommand ? Pick<Command, 'action' | 'payload'> : never
   : never;
 type StudyPlanScheduleItem = NonNullable<StudyPlanCurrentReply['schedule']>[number];
+type StudyPlanUncoveredItem = NonNullable<StudyPlanCurrentReply['uncoveredSchedule']>[number];
 
 const progressLabels = {
   unknown: 'Tidigare uppgift okänd', upcoming: 'Kommande', started: 'Påbörjad', completed: 'Avslutad', interrupted: 'Avbruten',
@@ -94,7 +95,7 @@ function plannedStartHasPassed(start: PlannedStudyDate, today: string, calendar:
   return firstDay <= today;
 }
 
-const factSources = { school_record: 'Skolans registrering', previous_school: 'Tidigare skola' } as const;
+const factSources = { school_record: 'Skolans registrering', previous_school: 'Tidigare skola', published_schedule: 'Publicerat schema' } as const;
 
 // Safari needs explicit table semantics when the same native table stacks its rows in a narrow container.
 const studyTableRoles = {
@@ -153,9 +154,10 @@ function sortablePlannedDate(date: PlannedStudyDate, edge: 'start' | 'end', cale
   return edge === 'start' ? year?.vtStart ?? `${date.schoolYear + 1}-01-01` : year?.vtEnd ?? `${date.schoolYear + 1}-06-30`;
 }
 
-function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, placementStartsOn, placementEndsOn, canEdit, disabled, onPending, onSave, onActual }: {
+function LevelTable({ snapshot, calendar, suggestions, schedule, uncovered, on, today, placementStartsOn, placementEndsOn, canEdit, disabled, onPending, onSave, onActual }: {
   snapshot: StudyPlanSnapshot; calendar: readonly StudyPlanCalendarYear[]; suggestions: readonly StudyPlanDateEdit[];
   schedule: readonly StudyPlanScheduleItem[];
+  uncovered: readonly StudyPlanUncoveredItem[];
   on: string; today: string; placementStartsOn: string; placementEndsOn?: string | null; canEdit: boolean; disabled: boolean;
   onPending: (pending: boolean) => void;
   onSave: (dates: StudyPlanDateEdit[]) => void;
@@ -189,6 +191,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
     return periods[key] ? [] : [[key, suggestion] as const];
   }));
   const scheduleByAttempt = new Map(schedule.map(item => [item.levelId + '-' + item.attemptId, item]));
+  const uncoveredAttempts = new Map(uncovered.map(item => [item.levelId + '-' + item.attemptId, item]));
   const rows = levels.flatMap(level => level.attempts.map((attempt, index) => {
     const key = level.id + '-' + attempt.id;
     const label = level.label + (level.attempts.length > 1 ? ` · Försök ${index + 1}` : '');
@@ -198,6 +201,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
       && (decision.kind === 'eligibility_opt_out' || decision.kind === 'replaced'));
     const active = !status.reduced && inactiveDecisions.length === 0 && status.progress !== 'completed' && status.progress !== 'interrupted';
     const timetable = active ? scheduleByAttempt.get(key) : undefined;
+    const scheduleGap = active ? uncoveredAttempts.get(key) : undefined;
     const firstPassOn = timetable?.firstPassOn;
     const canConfirmStart = canEdit && on === today && placementStartsOn <= today && !attempt.actual.start && !attempt.actual.end
       && active && (plannedStartHasPassed(attempt.plannedStart, today, calendar) || (!!firstPassOn && firstPassOn <= today));
@@ -206,12 +210,12 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
     const termStart = attempt.plannedStart ?? attempt.plannedEnd, termEnd = attempt.plannedEnd ?? attempt.plannedStart;
     const termRange = termStart && termEnd ? [levelTerm(termStart), levelTerm(termEnd)] as const : null;
     const statuses: string[] = [status.reduced ? 'reduced' : status.progress, ...inactiveDecisions.map(decision => decision.kind)];
-    if (status.needsFollowUp) statuses.push('follow_up');
+    if (status.needsFollowUp || scheduleGap) statuses.push('follow_up');
     if (timetable?.scheduledNow) statuses.push('scheduled_now');
-    return { level, attempt, key, label, status, statuses, relevant, inactiveDecisions, timetable, firstPassOn, canConfirmStart,
+    return { level, attempt, key, label, status, statuses, relevant, inactiveDecisions, timetable, firstPassOn, canConfirmStart, scheduleGap,
       actualStart, actualEnd, termRange, suggestion: suggested.get(key) };
   }));
-  const followUp = rows.filter(row => row.status.needsFollowUp).length;
+  const followUp = rows.filter(row => row.status.needsFollowUp || row.scheduleGap).length;
   const termChoices = new Set<number>();
   const termRanges = rows.flatMap(({ termRange }) => termRange ? [termRange] : []).sort(([first], [last]) => first - last);
   let lastOfferedTerm = 0;
@@ -388,7 +392,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
         </TableRow>
       </TableHeader>
       <TableBody {...studyTableRoles.group}>
-        {visibleRows.map(({ level, attempt, key, label, status, relevant, inactiveDecisions, timetable, firstPassOn, canConfirmStart, actualStart, actualEnd, suggestion }) => {
+        {visibleRows.map(({ level, attempt, key, label, status, relevant, inactiveDecisions, timetable, firstPassOn, canConfirmStart, scheduleGap, actualStart, actualEnd, suggestion }) => {
           const editId = id + '-' + key;
           const rowDetails = editId + '-details';
           const editing = canEdit && openPeriods.has(key);
@@ -419,6 +423,9 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
           const endDateId = editId + '-actual-end';
           const followUpButtonId = editId + '-follow-up';
           const followUpReasonId = editId + '-follow-up-reason';
+          const missingPassReasonId = editId + '-missing-pass-reason';
+          const unclearSchedule = scheduleGap?.reason === 'ambiguous_attempt' || scheduleGap?.reason === 'unsupported_level';
+          const scheduleGapLabel = unclearSchedule ? 'Kontrollera schemakoppling' : 'Saknar publicerat ämnespass';
           const endEarliest = attempt.actual.start?.on && attempt.actual.start.on > placementStartsOn ? attempt.actual.start.on : placementStartsOn;
           const actualFormDisabled = disabled || pending > 0;
           const closeActual = () => {
@@ -496,6 +503,13 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
                     {status.reduced ? 'Reducerad' : progressLabels[status.progress]}
                   </span>
                   {timetable?.scheduledNow && <span className="status-badge whitespace-normal">Schemalagd nu</span>}
+                  {scheduleGap && <Button type="button" variant="ghost"
+                    className="status-badge warning h-auto min-h-[var(--control-height)] max-w-full justify-start whitespace-normal text-left"
+                    aria-label={scheduleGapLabel + ' för ' + label} aria-expanded={showRow} aria-controls={rowDetails}
+                    onClick={() => {
+                      setOpenRow({ key, mode: 'details' });
+                      requestAnimationFrame(() => document.getElementById(missingPassReasonId)?.focus());
+                    }}>{scheduleGapLabel}</Button>}
                   {overdueEnd && <Button id={followUpButtonId} type="button" variant="ghost"
                     className="status-badge warning h-auto min-h-[var(--control-height)] max-w-full justify-start whitespace-normal text-left"
                     aria-label={'Planerat slut passerat för ' + label} aria-expanded={showRow} aria-controls={rowDetails}
@@ -529,6 +543,12 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, on, today, plac
                   <StudyPlanActualForm key="confirm-end" level={level} attempt={attempt} today={today} disabled={actualFormDisabled}
                     confirmEnd={{ dateId: endDateId, earliest: endEarliest, latest: placementEndsOn ?? undefined, onCancel: closeActual }} onRecord={onActual} />
                 </div> : <div className="grid min-w-0 gap-2 px-1">
+                  {scheduleGap && <div id={missingPassReasonId} tabIndex={-1}>
+                    <p className="font-medium">{scheduleGap.reason === 'unsupported_level'
+                      ? 'Den här aktiviteten behöver kontrolleras manuellt i det publicerade schemat.'
+                      : 'Nivån saknar ett entydigt ämnespass i den publicerade delen av den planerade perioden.'}</p>
+                    <p>Kontrollera elevens klass eller undervisningsgrupp och passet i <strong>Schema → Granska</strong>.</p>
+                  </div>}
                   {overdueEnd && <div className="grid min-w-0 gap-2">
                     <p className="font-medium" id={followUpReasonId} tabIndex={-1}>Planerat slut var <time dateTime={overdueEnd}>{overdueEnd}</time>.</p>
                     <p>{on < today ? 'På visat datum saknades ett registrerat faktiskt slut.' : 'Faktiskt slut är inte registrerat.'}</p>
@@ -872,6 +892,7 @@ export default function PupilStudyPlan(props: Props) {
             {snapshot.content.levels.length > 0 ? <LevelTable key={snapshot.planId + '/' + snapshot.state + '/' + (history?.on ?? '')}
               snapshot={snapshot} calendar={read.calendar ?? []} suggestions={read.dateSuggestions ?? []}
               schedule={history ? [] : read.schedule?.filter(item => item.revision === snapshot.revision) ?? []}
+              uncovered={history ? [] : read.uncoveredSchedule?.filter(item => item.revision === snapshot.revision) ?? []}
               on={on} today={today} placementStartsOn={props.placementStartsOn} placementEndsOn={props.placementEndsOn}
               canEdit={Boolean(canEdit)} disabled={disabled} onPending={setPeriodsPending}
               onSave={dates => snapshot.state === 'current' && read.canMakeCurrent

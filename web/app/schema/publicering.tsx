@@ -2,15 +2,55 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { parseSchemaPublicationReply, type SchemaPublication, type SchemaPublicationRequest, type SchemaPublicationScope } from '@/lib/schema-publication-contract.ts';
+import { parseSchemaPublicationReply, type SchemaPublication, type SchemaPublicationCoverage, type SchemaPublicationRequest, type SchemaPublicationScope } from '@/lib/schema-publication-contract.ts';
 import { api, ApiError } from '@/lib/server-client.ts';
 import { useRequestConfirm } from '@/lib/unsaved-changes.tsx';
 import MfaStepUpNotice from '../mfa-step-up';
 
 type Saved = { draftId: string; revision: number; contentHash: string };
 type Command = Extract<SchemaPublicationRequest, { action: 'publish' }>;
+type Preview = Extract<SchemaPublicationRequest, { action: 'preview' }>;
 const periodLabels = { lasar: 'hela läsåret', ht: 'höstterminen', vt: 'vårterminen' };
+const gapLabels = { no_published_lesson: 'Saknar publicerat ämnespass', ambiguous_attempt: 'Studiestarten behöver kontrolleras',
+  unsupported_level: 'Aktiviteten behöver kontrolleras i schemat' };
+const conflictMessages: Record<string, string> = {
+  schema_publication_not_ready: 'Schemat behöver vara komplett och kontrollerat med aktuellt underlag före publicering.',
+  schema_publication_coverage_changed: 'Elevunderlaget har ändrats sedan kontrollen. Granska studiestarter igen före publicering.',
+  schema_publication_coverage_too_large: 'Uppföljningen är för stor för att visas i ett steg. Välj en termin och kontrollera den separat.',
+};
 const endpoint = '/api/schema/publicering';
+const pupilsPerPage = 15;
+
+function Coverage({ report }: { report: SchemaPublicationCoverage }) {
+  const [page, setPage] = useState(0);
+  const from = page * pupilsPerPage;
+  const shown = report.pupils.slice(from, from + pupilsPerPage);
+  if (!report.pupils.length) return <p>{report.pupilsChecked ? `Inga luckor hittades bland ${report.pupilsChecked} granskade elever.` : 'Inga elever med nationell Gy25-studieväg hittades i perioden.'}</p>;
+  return <div className="grid min-w-0 gap-3">
+    <p className="font-medium text-warning-foreground">{report.pupils.length} av {report.pupilsChecked} granskade elever behöver följas upp.</p>
+    <ul className="flex flex-wrap gap-2 text-sm" aria-label="Typ av uppföljning">
+      {report.pupilsWithoutPublishedLessons > 0 && <li className="status-badge warning whitespace-normal">{report.pupilsWithoutPublishedLessons} elever saknar matchade ämnespass</li>}
+      {report.pupilsWithoutStudyPlan > 0 && <li className="status-badge warning whitespace-normal">{report.pupilsWithoutStudyPlan} elever saknar studieplan</li>}
+      {report.levelsWithoutPublishedLesson > 0 && <li className="status-badge warning whitespace-normal">{report.levelsWithoutPublishedLesson} planerade nivåer saknar pass</li>}
+      {report.unresolvedLevels > 0 && <li className="status-badge warning whitespace-normal">{report.unresolvedLevels} planerade rader behöver kontrolleras</li>}
+    </ul>
+    <ul className="grid divide-y divide-border rounded-lg border border-border" aria-label="Elever att följa upp">
+      {shown.map(pupil => <li key={pupil.placementId} className="grid min-w-0 gap-1 px-3 py-2">
+        <p className="font-medium wrap-anywhere">{pupil.name} <span className="font-normal text-muted-foreground">· {pupil.classLabel ?? 'Klass saknas'}</span></p>
+        {pupil.noLessons && <p className="text-sm">Eleven saknar matchade ämnespass i perioden. Kontrollera klass och undervisningsgrupper.</p>}
+        {pupil.planStatus === 'missing' && <p className="text-sm">Studieplan saknas. Öppna Elevmottagande för att upprätta ett utkast.</p>}
+        {pupil.levels.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm wrap-anywhere">
+          {pupil.levels.map(level => <li key={`${level.levelId}/${level.attemptId}`}>{level.label} · {gapLabels[level.reason]}</li>)}
+        </ul>}
+      </li>)}
+    </ul>
+    {report.pupils.length > pupilsPerPage && <div className="flex flex-wrap items-center gap-2" aria-label="Sidor i uppföljningen">
+      <Button type="button" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>Föregående</Button>
+      <output className="text-sm">{from + 1}–{from + shown.length} av {report.pupils.length} elever</output>
+      <Button type="button" variant="outline" disabled={from + shown.length === report.pupils.length} onClick={() => setPage(page + 1)}>Nästa</Button>
+    </div>}
+  </div>;
+}
 
 export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessionLost }: {
   scope: SchemaPublicationScope; saved: Saved | null; canPublish: boolean; disabled: boolean; onSessionLost: () => void;
@@ -18,8 +58,10 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
   const heading = useId();
   const confirm = useRequestConfirm();
   const [publication, setPublication] = useState<SchemaPublication | null>(null);
+  const [publishedCoverage, setPublishedCoverage] = useState<SchemaPublicationCoverage | null>(null);
+  const [review, setReview] = useState<{ input: Preview; coverage: SchemaPublicationCoverage } | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<SchemaPublicationRequest['action'] | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mfa, setMfa] = useState(false);
@@ -27,26 +69,39 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(false);
   const inProgress = useRef(false);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const publishTrigger = useRef<HTMLButtonElement>(null);
+  const busy = busyAction !== null;
 
   async function send(input: SchemaPublicationRequest) {
     if (request.current || !mounted.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
+    setBusyAction(input.action);
     setError(null);
     setMfa(false);
     try {
       const reply = parseSchemaPublicationReply(await api.post<unknown>(endpoint, input, controller.signal), input);
       if (controller.signal.aborted) return;
-      if (input.action === 'publish' && !reply.publication) throw new Error('Missing publication receipt');
-      setPublication(reply.publication);
-      setLoaded(true);
+      if (input.action === 'preview') {
+        if (!reply.coverage) throw new Error('Missing coverage review');
+        setReview({ input, coverage: reply.coverage });
+        requestAnimationFrame(() => reviewHeading.current?.focus());
+      } else {
+        if (input.action === 'publish' && (!reply.publication || !reply.coverage)) throw new Error('Missing publication receipt');
+        setPublication(reply.publication);
+        setPublishedCoverage(reply.coverage ?? null);
+        setLoaded(true);
+        setReview(null);
+      }
       setPending(null);
     } catch (caught) {
       if (controller.signal.aborted || caught instanceof DOMException && caught.name === 'AbortError') return;
       if (caught instanceof ApiError && caught.status === 401) { onSessionLost(); return; }
       if (caught instanceof ApiError && (caught.status === 403 || caught.code === 'context_changed')) {
         setPublication(null);
+        setPublishedCoverage(null);
+        setReview(null);
         setLoaded(false);
         setMfa(caught.code === 'mfa_required');
         setError(caught.code === 'mfa_required' ? null : 'Ditt aktuella uppdrag tillåter inte den här publiceringen.');
@@ -54,19 +109,20 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
         setError('Publiceringsläget kunde inte läsas. Försök igen.');
       } else if (caught instanceof ApiError && caught.status === 409) {
         setPending(null);
-        setError(caught.reason === 'schema_publication_not_ready'
-          ? 'Schemat behöver vara komplett och kontrollerat med aktuellt underlag före publicering.'
-          : 'Schemat eller publiceringen har ändrats. Läs aktuellt läge och välj den sparade version du vill publicera.');
+        setReview(null);
+        setError(conflictMessages[caught.reason ?? '']
+          ?? 'Schemat eller publiceringen har ändrats. Läs aktuellt läge och välj den sparade version du vill publicera.');
       } else if (caught instanceof ApiError && caught.hasExplicitCode && caught.status >= 400 && caught.status < 500) {
         setPending(null);
         setError('Publiceringen kunde inte godtas. Läs aktuellt läge och kontrollera det sparade utkastet.');
       } else {
-        setError('Svaret från publiceringen kunde inte bekräftas. Kontrollera samma begäran.');
+        setError(input.action === 'preview' ? 'Studiestarter kunde inte kontrolleras. Försök igen.'
+          : 'Svaret från publiceringen kunde inte bekräftas. Kontrollera samma begäran.');
       }
     } finally {
       if (request.current === controller) {
         request.current = null;
-        if (!controller.signal.aborted) setBusy(false);
+        if (!controller.signal.aborted) setBusyAction(null);
       }
     }
   }
@@ -85,14 +141,20 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
   }, []);
 
   const publishedThisDraft = saved !== null && publication?.draftId === saved.draftId && publication.revision === saved.revision;
+  const reviewedDraft = review && saved && review.input.draftId === saved.draftId && review.input.revision === saved.revision
+    && review.input.contentHash === saved.contentHash ? review : null;
+  function preview() {
+    if (!saved || busy || disabled || pending || publishedThisDraft) return;
+    void send({ action: 'preview', ...scope, ...saved, commandId: crypto.randomUUID() });
+  }
   async function publish() {
-    if (!saved || busy || disabled || pending || inProgress.current || publishedThisDraft) return;
-    const input: Command = { action: 'publish', ...scope, ...saved, commandId: crypto.randomUUID() };
+    if (!reviewedDraft || busy || disabled || pending || inProgress.current || publishedThisDraft) return;
+    const input: Command = { ...reviewedDraft.input, action: 'publish', coverageDigest: reviewedDraft.coverage.digest };
     inProgress.current = true;
     setConfirming(true);
     try {
       const accepted = await confirm({ title: 'Publicera schemat?',
-        description: `Du publicerar den sparade versionen ${input.revision} för ${periodLabels[scope.period]}. Elevkortet kan därefter läsa de matchande undervisningspassen.`,
+        description: `Du publicerar den sparade versionen ${input.revision} för ${periodLabels[scope.period]}. ${reviewedDraft.coverage.pupils.length ? 'Eleverna som behöver följas upp visas även efter publiceringen.' : 'Matchande ämnespass kan sätta studiestarten på elevkortet.'}`,
         confirmLabel: 'Publicera schema', cancelLabel: 'Avbryt' });
       if (!accepted || !mounted.current) return;
       setPending(input);
@@ -106,19 +168,40 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
   return <section className="grid min-w-0 gap-3 rounded-lg border border-border bg-card p-4" aria-labelledby={heading}>
     <h2 id={heading} className="section-heading">Publicering</h2>
     <output className="text-sm" aria-live="polite">
-      {busy ? pending ? 'Publicerar schema…' : 'Läser publiceringen…'
+      {busy ? busyAction === 'publish' ? 'Publicerar schema…' : busyAction === 'preview' ? 'Kontrollerar studiestarter…' : 'Läser publiceringen…'
         : publication ? <><span className="status-badge success">Senaste publiceringen</span> Version {publication.revision} · {periodLabels[publication.period]}</>
           : loaded ? 'Inget schema har publicerats för den här perioden.' : null}
     </output>
     {error && <p role="alert" className="validation-warning">{error}</p>}
     {mfa && <MfaStepUpNotice returnTo="/?vy=schema" message="Verifiera med engångskod för att läsa eller publicera skolans schema." />}
     {!busy && !mfa && pending && <Button variant="outline" className="w-fit" onClick={() => void send(pending)}>Kontrollera publiceringen</Button>}
-    {!busy && !mfa && !pending && error && <Button variant="outline" className="w-fit" onClick={() => void send({ action: 'status', ...scope })}>Läs publiceringen igen</Button>}
-    {canPublish && loaded && !publishedThisDraft && !pending && !mfa && <>
+    {!busy && !mfa && !pending && error && <div className="flex flex-wrap gap-2">
+      {canPublish && saved && !publishedThisDraft && <Button variant="outline" disabled={disabled} onClick={preview}>Granska studiestarter igen</Button>}
+      <Button variant="outline" onClick={() => void send({ action: 'status', ...scope })}>Läs publiceringen igen</Button>
+    </div>}
+    {canPublish && loaded && !publishedThisDraft && !pending && !mfa && !reviewedDraft && <>
       {!saved && <p className="text-sm text-muted-foreground">Spara ett komplett schemaförslag innan du publicerar.</p>}
-      <Button variant="outline" className="w-fit" disabled={!saved || busy || confirming || disabled || !!error} onClick={() => void publish()}>
+      <Button ref={publishTrigger} variant="outline" className="w-fit" disabled={!saved || busy || confirming || disabled || !!error} onClick={preview}>
         Publicera schema…
       </Button>
     </>}
+    {reviewedDraft && !mfa && !pending && <section className="grid min-w-0 gap-3 rounded-lg border border-border p-3" aria-labelledby={heading + '-review'}>
+      <h3 ref={reviewHeading} id={heading + '-review'} tabIndex={-1} className="font-semibold">Kontrollera studiestarter före publicering</h3>
+      <p className="text-sm text-muted-foreground">Version {reviewedDraft.input.revision} · {periodLabels[scope.period]} · Läsår {scope.schoolYear}/{String(scope.schoolYear + 1).slice(-2)}</p>
+      <Coverage key={reviewedDraft.coverage.digest} report={reviewedDraft.coverage} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={busy || confirming || disabled} onClick={() => void publish()}>{reviewedDraft.coverage.pupils.length ? 'Fortsätt trots uppföljningar' : 'Fortsätt till publicering'}</Button>
+        <Button type="button" variant="outline" disabled={busy || confirming} onClick={() => {
+          setReview(null);
+          requestAnimationFrame(() => publishTrigger.current?.focus());
+        }}>Tillbaka</Button>
+      </div>
+    </section>}
+    {publication && publishedCoverage && !reviewedDraft && !mfa && <section className="grid min-w-0 gap-3" aria-labelledby={heading + '-follow-up'}>
+      <h3 id={heading + '-follow-up'} className="font-semibold">Uppföljning av publicerat schema</h3>
+      <Coverage key={publishedCoverage.digest} report={publishedCoverage} />
+      <Button type="button" variant="outline" className="w-fit" disabled={busy || !!pending || confirming}
+        onClick={() => void send({ action: 'status', ...scope })}>Kontrollera uppföljningen igen</Button>
+    </section>}
   </section>;
 }

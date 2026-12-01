@@ -30,6 +30,7 @@ const term = (schoolYear, term) => ({ kind: 'term', schoolYear, term });
 const ownTableNames = ['individual_study_plans', 'individual_study_plan_revisions', 'individual_study_plan_receipts'];
 const classTableNames = ['individual_study_plan_class_runs', 'individual_study_plan_class_items'];
 const intakeTableNames = ['individual_study_plan_swedish', 'individual_study_plan_intake_receipts'];
+const scheduleStartTables = ['schema_publication_occurrences', 'schema_publication_study_pass_targets', 'individual_study_plan_schedule_starts'];
 const businessTableNames = [
   'pupils', 'pupil_placements', 'school_classes', 'pupil_class_memberships', 'offerings', 'offering_units',
   'point_plans',
@@ -609,7 +610,8 @@ export async function verifyIndividualStudyPlanSql(out) {
   let environment;
   let stage = 'bootstrap';
   try {
-    const migrations = migrationFiles().filter(name => name.includes('_individual_study_plan'));
+    const migrations = migrationFiles().filter(name => name.includes('_individual_study_plan')
+      || name.startsWith('20261201101000_') || name.startsWith('20261201102000_'));
     assert.ok(migrations.includes('20261120110000_individual_study_plans.sql'), 'expected SP-02 migration present');
     assert.ok(migrations.includes('20261120111000_individual_study_plan_impact.sql'), 'expected SP-05 migration present');
     assert.ok(migrations.includes('20261121120000_individual_study_plan_class.sql'), 'expected SP-09 migration present');
@@ -635,7 +637,7 @@ export async function verifyIndividualStudyPlanSql(out) {
     for (const name of migrations) await db.begin(tx => tx.unsafe(fileSource(name)));
     assert.deepEqual(await tableHashes(db, existingTables), beforeMigration, 'existing table fingerprints');
     check('Migrationen bevarar innehållet i varje befintlig tabell.');
-    for (const table of [...ownTableNames, ...classTableNames, ...intakeTableNames]) {
+    for (const table of [...ownTableNames, ...classTableNames, ...intakeTableNames, ...scheduleStartTables]) {
       const qualified = `public.${table}`;
       const [rls] = await db`select relrowsecurity as enabled,relforcerowsecurity as forced from pg_class where oid=${qualified}::regclass`;
       assert.ok(rls.enabled && rls.forced, 'forced RLS');
@@ -1000,6 +1002,9 @@ export async function verifyIndividualStudyPlanSql(out) {
     conflict(await send('principalB', { ...batch, commandId: randomUUID() }), 'revision');
     check('Tre faktiska händelser, inklusive rättelse av start och slut, sparas atomiskt på samma gällande plan. Historik, behörighet och kvitto bevaras.');
 
+    stage = 'skyddad automatisk studiestart från publicerat pass';
+    await verifyScheduleStart({ db, f, pupil: sa, read, send, check });
+
     report.status = 'PASS';
   } catch (error) {
     report.failure = { stage, code: error.code ?? 'ASSERTION', hint: error.hint ?? null };
@@ -1017,6 +1022,100 @@ export async function verifyIndividualStudyPlanSql(out) {
     writeFileSync(out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   }
   return report;
+}
+
+async function verifyScheduleStart({ db, f, pupil, read, send, check }) {
+  const { unitId, classId, placementId } = pupil;
+  const [{ today }] = await db`select public.app_today()::text as today`;
+  const initial = (await read('principalA', pupil, { on: today })).result;
+  const spanish = initial.current.content.levels.find(level => level.languageCode === 'es');
+  const german = initial.current.content.levels.find(level => level.languageCode === 'de');
+  assert.ok(spanish && german);
+  const initialPlan = initial.current;
+  const startOf = (snapshot, level) => snapshot.content.levels.find(row => row.id === level.id).attempts[0].actual.start;
+  assert.equal(startOf(initialPlan, spanish), null);
+  const manual = { kind: 'started', on: '2026-11-15', source: { kind: 'previous_school', id: randomUUID() } };
+  saved(await send('principalA', commandFor(pupil, initial, 'record_actual', {
+    levelId: german.id, attemptId: german.attempts[0].id, event: manual,
+  })));
+  const passOn = '2026-11-18', originalOn = '2026-11-16', draftId = randomUUID();
+  const moved = { lessonId: 'pass-1', originalOn, on: passOn, startMin: 540 };
+  const other = { lessonId: 'pass-2', originalOn: '2026-11-17', on: '2026-11-17', startMin: 495 };
+  const track = (level, pass) => ({ kind: 'class', targetId: classId, subjectCode: level.subjectCode,
+    subjectVersion: level.subjectVersion, itemCode: level.itemCode, languageCode: level.languageCode,
+    term: 'ht', days: [pass.on], passes: [pass] });
+  const tracks = [track(spanish, moved), track(german, other)];
+  const canStart = async (planContent, tracks) => (await db`
+    select c.first_pass_on from public.pupil_placements pl
+    cross join lateral public.schema_study_start_candidates(pl,${db.json(planContent)},null,${db.json(tracks)},2026) c
+    where pl.id=${placementId} and c.level_id=${spanish.id}`).length === 1;
+  assert.equal(await canStart(initialPlan.content, tracks), true);
+  const changedBounds = structuredClone(initialPlan.content);
+  changedBounds.levels.find(row => row.id === spanish.id).attempts[0].plannedStart = term(2026, 'VT');
+  assert.equal(await canStart(changedBounds, tracks), false);
+  const reduced = structuredClone(initialPlan.content);
+  reduced.decisions.push({ kind: 'reduced', levelIds: [spanish.id], effectiveOn: passOn, endsOn: null, replacementLevelIds: [] });
+  assert.equal(await canStart(reduced, tracks), false);
+  const competing = { ...tracks[0], passes: [moved, { ...moved, lessonId: 'pass-3' }] };
+  assert.equal(await canStart(initialPlan.content, [competing]), false);
+  assert.equal(await canStart(initialPlan.content, [{ ...tracks[0], targetId: pupil.nextClassId }]), false);
+  check('Planerad period, giltigt beslut och daterat klassmedlemskap begränsar den exakta kandidatmatchningen. Konkurrerande första pass lämnas för uppföljning.');
+  const contentHash = 'sha256:' + 'b'.repeat(64), sourceHash = 'sha256:' + 'a'.repeat(64);
+  const publication = revision => ({ action: 'publish', unitId, schoolYear: 2026, period: 'ht',
+    draftId, revision, contentHash, sourceHash, commandId: randomUUID(), tracks: revision === 1 ? tracks : [] });
+  async function draftRevision(revision) {
+    await db.begin(async tx => {
+      await f.actor(tx, 'principalA');
+      if (revision === 1) await tx`insert into public.schema_drafts(id,customer_id,organizer_id,unit_id,school_year,period,name,revision,created_by_identity_id,created_by_assignment_id)
+        values(${draftId},${f.id(1)},${f.id(2)},${unitId},2026,'ht','Syntetiskt schemaprov',1,${f.identity('principalA')},${f.roles.principalA})`;
+      else await tx`update public.schema_drafts set revision=${revision} where id=${draftId}`;
+      const document = { requiresRecalculation: false, intentional: [],
+        source: { lessonSources: [{ lesson: moved.lessonId }, { lesson: other.lessonId }] }, control: { total: 0 },
+        base: { metrics: { unplaced: 0, placed: 2 }, time: { calendar: { days: [originalOn, other.on, passOn].map(date => ({ date, term: 'ht', schoolDay: true })) } } } };
+      await tx`insert into public.schema_draft_revisions(draft_id,revision,customer_id,organizer_id,document,content_hash,source_hash,actor_identity_id,assignment_id)
+        values(${draftId},${revision},${f.id(1)},${f.id(2)},${tx.json(document)},${contentHash},${sourceHash},${f.identity('principalA')},${f.roles.principalA})`;
+    });
+  }
+  const publish = (role, data) => db.begin(async tx => {
+    await setActor(tx, f, role);
+    return (await tx`select public.schema_publication(${tx.json(data)}) r`)[0].r.publication;
+  });
+  await draftRevision(1);
+  const intent = publication(1);
+  await denied(() => publish('principalB', intent));
+  const published = await publish('principalA', intent);
+  assert.deepEqual(await publish('principalA', intent), published);
+  const [{ id: passId }] = await db`select id from public.schema_publication_occurrences
+    where publication_id=${published.id} and lesson_id=${moved.lessonId} and original_on=${originalOn} and on_day=${passOn} and start_min=540`;
+  await db.begin(async tx => {
+    await f.actor(tx, 'principalA');
+    await tx`select public.schema_reconcile_study_plan_starts(public.phase3_actor(),p,${passOn + 'T08:59:59+01:00'}::timestamptz)
+      from public.pupil_placements p where id=${placementId}`;
+  });
+  assert.equal((await db`select count(*)::int as n from public.individual_study_plan_schedule_starts where plan_id=${initialPlan.planId}`)[0].n, 0);
+  check('Flyttat första pass bevarar ursprungsdatum och klockslag. Sekund före första undervisningspasset registreras ingen start.');
+
+  await draftRevision(2);
+  assert.notEqual((await publish('principalA', publication(2))).id, published.id);
+  await denied(() => read('principalB', pupil, { on: today }));
+  const after = (await read('principalA', pupil, { on: today })).result;
+  assert.deepEqual(startOf(after.current, spanish), { on: passOn, source: { kind: 'published_schedule', id: passId } });
+  assert.deepEqual(startOf(after.draft ?? after.current, german), { on: manual.on, source: manual.source });
+  assert.equal(after.current.effectiveOn, initialPlan.effectiveOn);
+  assert.equal(after.current.planId, initialPlan.planId);
+  assert.deepEqual((await read('principalA', pupil, { on: today })).result.current, after.current);
+  assert.equal(startOf((await read('principalA', pupil, { view: 'history', revision: initialPlan.revision })).result.version, spanish), null);
+  check('Ompublicering säkrar intjänad start på samma studieplan före ersättning. Omläsning skapar ingen dubblett, bevarar aktuell skolstartkälla och respekterar skolgränsen.');
+  const correction = { kind: 'started', on: '2026-11-19', source: { kind: 'school_record', id: randomUUID() } };
+  const corrected = saved(await send('principalA', commandFor(pupil, after, 'record_actual', {
+    levelId: spanish.id, attemptId: spanish.attempts[0].id, event: correction,
+  })));
+  const rerendered = (await read('principalA', pupil, { on: today })).result;
+  assert.deepEqual(startOf(corrected, spanish), { on: correction.on, source: correction.source });
+  assert.deepEqual(startOf(rerendered.draft ?? rerendered.current, spanish), startOf(corrected, spanish));
+  assert.deepEqual(startOf((await read('principalA', pupil, { view: 'history', revision: after.current.revision })).result.version, spanish),
+    { on: passOn, source: { kind: 'published_schedule', id: passId } });
+  check('Skolans rättelse kan ersätta en automatisk start. Historiken behåller den ursprungliga passreferensen.');
 }
 
 async function verifyIntake({ db, f, school, read, send, check }) {

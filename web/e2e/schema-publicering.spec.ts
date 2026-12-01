@@ -2,7 +2,7 @@ import { test, expect, type Page, type SchemaDraftTestServer } from './schema-te
 import fixture from './schema-fixture';
 import checked from './fixtures/schema-kontroll.json' with { type: 'json' };
 import { SCHEMA_CONTRACT_VERSION, type SchemaForslag, type SchemaKontrollRequest } from '../lib/schema-contract.ts';
-import { parseSchemaPublicationRequest, type SchemaPublication, type SchemaPublicationRequest } from '../lib/schema-publication-contract.ts';
+import { parseSchemaPublicationRequest, type SchemaPublication, type SchemaPublicationCoverage, type SchemaPublicationRequest } from '../lib/schema-publication-contract.ts';
 
 const url = '/e2e/fixtures/schema-personal-preview.html';
 const headers = { 'X-Context-Epoch': '1' };
@@ -13,10 +13,17 @@ const panel = (page: Page) => page.getByRole('region', { name: 'Publicering', ex
 const publishButton = (page: Page) => panel(page).getByRole('button', { name: 'Publicera schema…', exact: true });
 const savedDraft = (page: Page) => page.getByRole('region', { name: 'Sparat schemautkast', exact: true });
 type Command = Extract<SchemaPublicationRequest, { action: 'publish' }>;
+const coverage: SchemaPublicationCoverage = { digest: 'sha256:' + 'a'.repeat(64), pupilsChecked: 2,
+  pupilsWithoutPublishedLessons: 0, pupilsWithoutStudyPlan: 0, levelsWithoutPublishedLesson: 1, unresolvedLevels: 0,
+  pupils: [{ pupilId: '00000000-0000-4000-8000-000000000001', placementId: '00000000-0000-4000-8000-000000000002',
+    name: 'Syntetisk elev Alfa', classLabel: 'BF26', noLessons: false, planStatus: 'draft',
+    levels: [{ levelId: '00000000-0000-4000-8000-000000000003', attemptId: '00000000-0000-4000-8000-000000000004',
+      label: 'Svenska som andraspråk nivå 1', reason: 'no_published_lesson' }] }] };
 
 async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = true) {
   const server = {
     statusReads: 0,
+    previews: 0,
     commands: [] as Command[],
     publications: [] as SchemaPublication[],
     nextError: null as 'stale' | 'bad_receipt' | 'forbidden' | null,
@@ -42,13 +49,19 @@ async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = tru
     expect(input).toMatchObject(scope);
     if (input.action === 'status') {
       server.statusReads++;
-      return route.fulfill({ headers, json: { publication: server.publications.at(-1) ?? null } });
+      const publication = server.publications.at(-1);
+      return route.fulfill({ headers, json: publication ? { publication, coverage } : { publication: null } });
     }
+    if (input.action === 'preview') {
+      server.previews++;
+      return route.fulfill({ headers, json: { publication: null, coverage } });
+    }
+    expect(input.coverageDigest).toBe(coverage.digest);
     server.commands.push(input);
     const error = server.nextError;
     server.nextError = null;
     const receipt = receipts.get(input.commandId);
-    if (receipt) return route.fulfill({ headers, json: { publication: receipt } });
+    if (receipt) return route.fulfill({ headers, json: { publication: receipt, coverage } });
     if (error === 'forbidden' || !canPublish) return route.fulfill({ headers, status: 403, json: { code: 'forbidden' } });
     const draft = drafts.drafts.get(draftKey);
     if (error === 'stale' || !draft || draft.id !== input.draftId || draft.revision !== input.revision || draft.contentHash !== input.contentHash) {
@@ -58,7 +71,7 @@ async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = tru
       contentHash: input.contentHash, publishedAt: '2026-11-22T09:00:00.000Z' };
     server.publications.push(publication);
     receipts.set(input.commandId, publication);
-    return route.fulfill({ headers, json: { publication: error === 'bad_receipt' ? { ...publication, revision: publication.revision + 1 } : publication } });
+    return route.fulfill({ headers, json: { publication: error === 'bad_receipt' ? { ...publication, revision: publication.revision + 1 } : publication, coverage } });
   });
   await page.goto(`${url}${canPublish ? '' : '?personal=0'}`);
   return server;
@@ -78,7 +91,11 @@ async function calculate(page: Page) {
 }
 
 async function confirmation(page: Page, revision: number) {
-  await publishButton(page).click();
+  const review = page.getByRole('region', { name: 'Kontrollera studiestarter före publicering', exact: true });
+  if (!await review.isVisible()) await publishButton(page).click();
+  await expect(review).toContainText('Syntetisk elev Alfa');
+  await expect(review).toContainText('Svenska som andraspråk nivå 1 · Saknar publicerat ämnespass');
+  await review.getByRole('button', { name: 'Fortsätt trots uppföljningar', exact: true }).click();
   const dialog = page.getByRole('alertdialog', { name: 'Publicera schemat?', exact: true });
   await expect(dialog).toContainText(`den sparade versionen ${revision} för hela läsåret`);
   return dialog;
@@ -104,6 +121,7 @@ test('Publicering väntar på sparat komplett schema och verifierar kvittot för
 
   await panel(page).getByRole('button', { name: 'Kontrollera publiceringen', exact: true }).click();
   await expect(panel(page)).toContainText(`Version ${first.revision} · hela läsåret`);
+  await expect(panel(page).getByRole('region', { name: 'Uppföljning av publicerat schema', exact: true })).toContainText('Syntetisk elev Alfa');
   await expect(publishButton(page)).toHaveCount(0);
   expect(server.commands).toEqual([server.commands[0], server.commands[0]]);
   expect(server.publications).toHaveLength(1);
@@ -121,6 +139,7 @@ test('Publicering väntar på sparat komplett schema och verifierar kvittot för
   expect(server.publications.map(p => p.revision)).toEqual([first.revision, next.revision]);
   await page.reload();
   await expect(panel(page)).toContainText(`Version ${next.revision} · hela läsåret`);
+  await expect(panel(page).getByRole('region', { name: 'Uppföljning av publicerat schema', exact: true })).toContainText('Syntetisk elev Alfa');
   await expect(publishButton(page)).toHaveCount(0);
   expect(server.commands).toHaveLength(3);
 });

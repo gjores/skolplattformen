@@ -116,22 +116,37 @@ export async function verifySchemaPublicationActual({ out, runtimeFactory }) {
     assert.deepEqual(planWithoutSchedule.schedule ?? [], []);
     pass('Ett färdiglagt och sparat utkast ger ingen schemainformation i elevens studieplan.');
 
-    stage = 'publicerar den sparade revisionen';
-    const publish = parseSchemaPublicationRequest({ ...statusRequest, action: 'publish', draftId: draft.id,
+    stage = 'förhandsgranskar den sparade revisionen';
+    const preview = parseSchemaPublicationRequest({ ...statusRequest, action: 'preview', draftId: draft.id,
       revision: draft.revision, contentHash: draft.contentHash, commandId: randomUUID() });
+    const reviewed = await post(publicationPath, preview);
+    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body));
+    const { publication: beforePublication, coverage } = parseSchemaPublicationReply(reviewed.body, preview);
+    assert.equal(beforePublication, null);
+    assert.ok(coverage, 'Preview returns a coverage report for the reviewed revision');
+    assert.deepEqual((await post(publicationPath, preview)).body, reviewed.body);
+    assert.deepEqual((await post(publicationPath, statusRequest)).body, initial.body);
+
+    stage = 'publicerar den granskade sparade revisionen';
+    const publish = parseSchemaPublicationRequest({ ...preview, action: 'publish', coverageDigest: coverage.digest });
     assert.equal((await post(publicationPath, publish, 'admin')).status, 403);
     assert.equal((await post(publicationPath, publish, 'principalA', { Origin: 'https://annan.example.test' })).status, 403);
     assert.equal((await post(publicationPath, { ...publish, revision: publish.revision + 1 })).status, 409);
+    const differentDigest = 'sha256:' + (coverage.digest === 'sha256:' + '0'.repeat(64) ? '1' : '0').repeat(64);
+    const changed = await post(publicationPath, { ...publish, coverageDigest: differentDigest });
+    assert.equal(changed.status, 409);
+    assert.equal(changed.body.details?.reason, 'schema_publication_coverage_changed');
     const written = await post(publicationPath, publish);
     assert.equal(written.status, 200, JSON.stringify(written.body));
-    const { publication } = parseSchemaPublicationReply(written.body, publish);
+    const { publication, coverage: publishedCoverage } = parseSchemaPublicationReply(written.body, publish);
     assert.ok(publication);
+    assert.deepEqual(publishedCoverage, coverage);
     const retry = await post(publicationPath, publish);
     assert.deepEqual(retry.body, written.body);
     assert.deepEqual((await post(publicationPath, statusRequest, 'admin')).body, written.body);
     const [{ count }] = await runtime.db`select count(*)::int from public.schema_publications where customer_id=${seed.customerId}`;
     assert.equal(count, 1);
-    pass('Rektor publicerar en exakt sparad revision. Omgörning återger samma publicering. Administratör kan läsa, och olovlig skrivning nekas.');
+    pass('Rektor granskar rapporten och publicerar den exakta sparade revisionen. Ändrat rapportavtryck nekas. Omförsök och administratörens läsning återger publicering och rapport.');
 
     stage = 'läser datumen på elevens egen studieplan';
     const planWithSchedule = await readPlan();

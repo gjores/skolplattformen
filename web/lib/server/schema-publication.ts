@@ -5,7 +5,8 @@ import { schemaDatumUnderlag } from '../schema-datum-underlag.ts';
 import { schemaDatumTermTillaten } from '../schema-datum.ts';
 import { SCHEMA_DRAFT_VERSION, SchemaDraftError, schemaDraftHash, type SchemaDraft, type SchemaDraftDocument } from '../schema-draft-contract.ts';
 import {
-  parseSchemaPublicationReply, parseSchemaPublicationRequest, type SchemaPublicationReply, type SchemaPublicationRequest, type SchemaPublicationTrack,
+  parseSchemaPublicationCoverage, parseSchemaPublicationReply, parseSchemaPublicationRequest, type SchemaPublicationPass,
+  type SchemaPublicationReply, type SchemaPublicationRequest, type SchemaPublicationTrack,
 } from '../schema-publication-contract.ts';
 import { buildSchemaUnderlag } from '../schema-underlag.ts';
 import type { StudyGroup, StudyGroupCourse } from '../study-group-model.ts';
@@ -21,10 +22,13 @@ import { readStudyGroups } from './study-groups.ts';
 import { tjanstRequest } from './tjanst.ts';
 
 type Publish = Extract<SchemaPublicationRequest, { action: 'publish' }>;
+type SavedRequest = Exclude<SchemaPublicationRequest, { action: 'status' }>;
 type ReadBasis = Awaited<ReturnType<typeof readDraftBasis>>;
 type Level = Omit<StudyGroupCourse, 'points'>;
 type Target = Pick<SchemaPublicationTrack, 'kind' | 'targetId'> & Level;
-type SqlInput = SchemaPublicationRequest | (Omit<Publish, 'action'> & { action: 'receipt' }) | (Publish & { sourceHash: string; tracks: SchemaPublicationTrack[] });
+type SqlDraft = Omit<Publish, 'action' | 'coverageDigest'>;
+type SqlInput = Extract<SchemaPublicationRequest, { action: 'status' }> | (SqlDraft & { action: 'receipt' })
+  | (SqlDraft & { action: 'publish'; sourceHash: string; tracks: SchemaPublicationTrack[] });
 const FUNCTIONS = ['rektor', 'administrator'] as const;
 const FIXED_GY25_ROW = /^(?:foundation|programmeSpecific|orientation|specialization):(\p{L}[\p{L}\p{N}_-]*):([1-9]\d{0,5}):(\p{L}[\p{L}\p{N}_-]*)$/u;
 const LANGUAGE_LEVELS = new Set(PROGRAMPLAN_LANGUAGE_LADDERS.filter(ladder => ladder.languageRequired)
@@ -33,6 +37,7 @@ const CONFLICTS = new Set(['schema_publication_draft_changed', 'schema_publicati
 const DATABASE_UNAVAILABLE = new Set(['42P01', '42883', '08001', '08003', '08006', '57P01', 'ECONNREFUSED', 'CONNECTION_CLOSED', 'CONNECT_TIMEOUT']);
 
 const draftChanged = () => new Deny('conflict', 409, { reason: 'schema_publication_draft_changed' });
+const coverageChanged = () => new Deny('conflict', 409, { reason: 'schema_publication_coverage_changed' });
 const notReady = () => new Deny('conflict', 409, { reason: 'schema_publication_not_ready' });
 const event = (action: string, input: SchemaPublicationRequest, id?: string) => ({
   action, objectType: 'schema_publication', objectId: id ?? null, details: { unitId: input.unitId, schoolYear: input.schoolYear },
@@ -58,7 +63,24 @@ async function publicationSql(tx: Tx, input: SqlInput, expected: SchemaPublicati
   } catch { throw new AuditUnavailable(); }
 }
 
-function readRequest(input: Publish, draft: SchemaDraft): SchemaForslagRequest {
+async function publicationCoverage(tx: Tx, input: SchemaPublicationRequest, source:
+  { publicationId: string; latest?: true } | { draftId: string; revision: number; tracks: SchemaPublicationTrack[] }) {
+  const { unitId, schoolYear, period } = input;
+  try {
+    const [row] = await tx<{ result: unknown }[]>`select public.schema_publication_coverage(${tx.json({ unitId, schoolYear, period, ...source })}) as result`;
+    return parseSchemaPublicationCoverage(row?.result);
+  } catch (error) {
+    const { code, hint } = error as { code?: string; hint?: string };
+    if (code === '42501') throw new Deny('forbidden', 403);
+    if (code === '40001' && hint === 'schema_publication_draft_changed') throw draftChanged();
+    if (code === '54000' && hint === 'schema_publication_coverage_too_large') throw new Deny('conflict', 409, { reason: hint });
+    if (error instanceof SchemaDraftError) throw new AuditUnavailable();
+    if (code && DATABASE_UNAVAILABLE.has(code)) throw new Deny('db_unreachable', 503);
+    throw error;
+  }
+}
+
+function readRequest(input: SavedRequest, draft: SchemaDraft): SchemaForslagRequest {
   return { unitId: input.unitId, schoolYear: input.schoolYear, period: input.period, villkor: draft.basisVillkor ?? draft.workingVillkor };
 }
 
@@ -112,7 +134,7 @@ function publicationTargets(plan: TjanstPlanRead, groups: StudyGroup[]): Map<str
   return result;
 }
 
-async function publicationTracks(input: Publish, draft: SchemaDraft, read: ReadBasis, groups: StudyGroup[]): Promise<SchemaPublicationTrack[]> {
+async function publicationTracks(input: SavedRequest, draft: SchemaDraft, read: ReadBasis, groups: StudyGroup[]): Promise<SchemaPublicationTrack[]> {
   if (draft.datedActivityDefinitions?.length) throw notReady();
   const ready = placedDraft(draft);
   const rebuilt = await prepareSchemaDraft(read, {
@@ -141,11 +163,12 @@ async function publicationTracks(input: Publish, draft: SchemaDraft, read: ReadB
   const refs = new Map(rebuilt.source.lessonSources.map(source => [source.lesson, source.ref]));
   const tracks = new Map<string, SchemaPublicationTrack>();
   const validatedDays = new Set<string>();
-  const addTeachingDate = (ref: string, term: SchemaTerm, date: string) => {
+  const addTeachingDate = (ref: string, term: SchemaTerm, date: string, pass?: SchemaPublicationPass) => {
     for (const target of targets.get(ref) ?? []) {
       const key = JSON.stringify([target.kind, target.targetId, target.subjectCode, target.subjectVersion, target.itemCode, target.languageCode, term]);
-      const track: SchemaPublicationTrack = tracks.get(key) ?? { ...target, term, days: [] };
+      const track: SchemaPublicationTrack = tracks.get(key) ?? { ...target, term, days: [], passes: [] };
       if (track.days.at(-1) !== date) track.days.push(date);
+      if (pass) track.passes!.push(pass);
       tracks.set(key, track);
     }
   };
@@ -164,26 +187,35 @@ async function publicationTracks(input: Publish, draft: SchemaDraft, read: ReadB
     }
     for (const occurrence of day.occurrences.values()) {
       const ref = refs.get(occurrence.lesson.id);
-      if (!ref || !occurrence.term) throw new AuditUnavailable();
-      addTeachingDate(ref, occurrence.term, occurrence.date);
+      if (!ref || !occurrence.term || occurrence.lesson.startMin === null || occurrence.lesson.startMin === undefined) throw new AuditUnavailable();
+      addTeachingDate(ref, occurrence.term, occurrence.date, { lessonId: occurrence.lesson.id, originalOn: occurrence.originalDate,
+        on: occurrence.date, startMin: occurrence.lesson.startMin });
     }
   }
   return [...tracks.values()];
 }
 
 export async function schemaPublicationRoute(request: Request): Promise<Response> {
-  const prepared: { input?: Publish; draft?: SchemaDraft; read?: ReadBasis; groups?: StudyGroup[]; ctx?: Context } = {};
+  const prepared: { input?: SavedRequest; draft?: SchemaDraft; read?: ReadBasis; groups?: StudyGroup[]; ctx?: Context } = {};
   const first = await protectedRoute(request, 'schema_publication_read', { mutating: false, mfa: true, audit: 'required', functions: [...FUNCTIONS] }, async (ctx, tx) => {
     requireSameOrigin(request);
     requireSyntheticMandates();
     const input = await tjanstRequest(request, parseSchemaPublicationRequest, 4096);
     if (input.action === 'status') {
       const body = await publicationSql(tx, input, input);
+      if (body.publication) body.coverage = await publicationCoverage(tx, input, { publicationId: body.publication.id, latest: true });
       return { body, event: event('schema_publication_status', input, body.publication?.id) };
     }
     requireFunction(ctx, ['rektor']);
-    const receipt = await publicationSql(tx, { ...input, action: 'receipt' }, input);
-    if (receipt.publication) return { body: receipt, event: event('schema_publication_receipt', input, receipt.publication.id) };
+    const { unitId, schoolYear, period, draftId, revision, contentHash, commandId } = input;
+    const args = { unitId, schoolYear, period, draftId, revision, contentHash, commandId };
+    if (input.action === 'publish') {
+      const receipt = await publicationSql(tx, { ...args, action: 'receipt' }, input);
+      if (receipt.publication) {
+        receipt.coverage = await publicationCoverage(tx, input, { publicationId: receipt.publication.id });
+        return { body: receipt, event: event('schema_publication_receipt', input, receipt.publication.id) };
+      }
+    }
 
     const draft = await readSchemaDraftSnapshot(tx, ctx, { contractVersion: SCHEMA_DRAFT_VERSION, unitId: input.unitId, schoolYear: input.schoolYear, period: input.period });
     if (!draft || draft.id !== input.draftId || draft.revision !== input.revision || draft.contentHash !== input.contentHash) throw draftChanged();
@@ -207,11 +239,20 @@ export async function schemaPublicationRoute(request: Request): Promise<Response
       : error instanceof SchemaContractError || error instanceof SchemaDraftError ? notReady() : error;
     return denyResponse(failure, request, correlationId, 'schema_publication_prepare', ctx);
   }
-  return protectedRoute(request, 'schema_publication_published', { mutating: true, mfa: true, audit: 'required', functions: ['rektor'] }, async (ctx, tx) => {
+  const mutating = input.action === 'publish';
+  const action = mutating ? 'schema_publication_published' : 'schema_publication_preview';
+  return protectedRoute(request, action, { mutating, mfa: true, audit: 'required', functions: ['rektor'] }, async (ctx, tx) => {
     requireSyntheticMandates();
     const current = await readDraftBasis(request, tx, ctx, readRequest(input, draft));
     await checkSource(current, draft);
-    const body = await publicationSql(tx, { ...input, sourceHash: draft.sourceHash, tracks }, input);
+    const { unitId, schoolYear, period, draftId, revision, contentHash, commandId } = input;
+    const coverage = await publicationCoverage(tx, input, { draftId, revision, tracks });
+    if (input.action === 'preview') return { body: { publication: null, coverage }, event: event(action, input, draftId) };
+    if (coverage.digest !== input.coverageDigest) throw coverageChanged();
+    const body = await publicationSql(tx, { action: 'publish', unitId, schoolYear, period, draftId, revision, contentHash, commandId,
+      sourceHash: draft.sourceHash, tracks }, input);
+    if (!body.publication) throw new AuditUnavailable();
+    body.coverage = await publicationCoverage(tx, input, { publicationId: body.publication.id });
     return { body, event: event('schema_publication_published', input, body.publication?.id) };
   });
 }

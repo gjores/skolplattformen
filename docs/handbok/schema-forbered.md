@@ -9,8 +9,9 @@ Under **Planering → Schema** växlar du mellan **Förbered**, **Lägg schema**
 Rektor kan publicera en sparad version från **Schema → Granska → Publicering** efter verifiering med engångskod.
 
 1. Kontrollera att rätt skola, läsår och period är valda och att utkastet är sparat. Alla pass ska ha tid. Publiceringen kontrollerar schemat mot den aktuella tjänstefördelningen, läsårskalendern och schemareglerna.
-2. Välj **Publicera schema…** och bekräfta versionsnumret och perioden. Det publicerade schemat ger underlag till matchande ämnesnivåer på elevkortet. En senare publicering gäller för de terminer den omfattar.
-3. Vid uteblivet svar väljer du **Kontrollera publiceringen**. Om underlaget har ändrats, läs det aktuella läget, uppdatera utkastet och granska på nytt.
+2. Välj **Publicera schema…**. I **Kontrollera studiestarter före publicering** visas elever som saknar matchade ämnespass, elever som ännu saknar studieplan och planerade nivåer eller aktiviteter som behöver kontrolleras. Kontrollera berörda klass- och gruppmedlemskap samt de angivna nivåerna. Du kan gå tillbaka och rätta underlaget innan du publicerar.
+3. Välj **Fortsätt till publicering**. Om uppföljningar återstår väljer du **Fortsätt trots uppföljningar**. Kontrollera versionsnumret och perioden och bekräfta publiceringen. Uppgifterna finns kvar under **Uppföljning av publicerat schema**. Välj **Kontrollera uppföljningen igen** efter en rättelse.
+4. Vid uteblivet svar väljer du **Kontrollera publiceringen**. Om underlaget har ändrats, granska den nya listan före publicering. En senare publicering gäller för de terminer den omfattar.
 
 Använd **Schemat gäller** för att öppna utkastet för hela läsåret eller för en av terminerna. Om underlaget har ändrats kan du fortfarande byta period från ett sparat utkast. Finns det osparade ändringar behöver du hantera dem först.
 

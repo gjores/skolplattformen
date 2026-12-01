@@ -131,7 +131,8 @@ const fixture = globalThis.__studyPlanRouteTest = {
     }
     if (sql.includes('public.schema_study_schedule(')) {
       state.calls.push({ operation: 'schedule', values });
-      return [{ result: structuredClone(state.script.schedule?.(values[0]) ?? []) }];
+      return [{ result: structuredClone(state.script.schedule?.(values[0]) ?? []),
+        uncovered: structuredClone(state.script.uncovered?.(values[1]) ?? []) }];
     }
     if (sql.includes('select to_regprocedure(')) return [{ present: !!state.script.intake_read_with_groups }];
     const operation = /\bpublic\.individual_study_plan_(read|command|status|intake_read_with_groups|intake)\(/u.exec(sql)?.[1];
@@ -266,7 +267,7 @@ test('mottagandet binder utkast till exakt granskat urval och återanvänder spa
   assert.equal(calls().filter(([, input]) => input.action === 'save_drafts').length, 1);
 });
 
-test('publicerade pass är ett revisionsbundet datumförslag och ändrar inte den faktiska starten', async () => {
+test('studieplanen läser schemabesked för rätt revision och pass utan registrerad start förblir planerade', async () => {
   const snapshot = revision(1, baseContent(), true), request = currentRequest({ on: '2026-11-21' });
   const level = snapshot.content.levels[0];
   const match = { levelId: level.id, attemptId: level.attempts[0].id, firstPassOn: '2026-08-20', scheduledNow: true };
@@ -280,6 +281,35 @@ test('publicerade pass är ett revisionsbundet datumförslag och ändrar inte de
   const body = parseStudyPlanReadReply(await response.json(), parseStudyPlanReadRequest(request));
   assert.deepEqual(body.schedule, [{ ...match, revision: 1 }]);
   assert.deepEqual(body.current.content.levels[0].attempts[0].actual, level.attempts[0].actual);
+  assert.equal(state.writes.length, 0);
+});
+
+test('läsning bevarar schemakällan för faktisk start och revisionsbinder saknade pass', async () => {
+  const content = baseContent();
+  const level = content.levels[0], attempt = level.attempts[0];
+  const request = currentRequest({ on: '2026-11-21' });
+  const start = { on: '2026-08-20', source: { kind: 'published_schedule', id: id(99) } };
+  attempt.actual.start = start;
+  const snapshot = revision(1, content, true);
+  const uncovered = { levelId: level.id, attemptId: attempt.id };
+  reset({ read: input => currentReply(input, { current: snapshot, history: [metadata(snapshot)] }),
+    uncovered: input => {
+      assert.deepEqual(input, { ...scope, planId: snapshot.planId, revision: snapshot.revision, on: request.on });
+      return [uncovered];
+    } });
+  const response = await read(post('lasa', request));
+  assert.equal(response.status, 200);
+  const body = parseStudyPlanReadReply(await response.json(), parseStudyPlanReadRequest(request));
+  assert.deepEqual(body.current.content.levels[0].attempts[0].actual.start, start);
+  assert.deepEqual(body.uncoveredSchedule, [{ ...uncovered, revision: 1 }]);
+  assert.throws(() => parseStudyPlanCommand({ ...actual(), payload: { ...actual().payload,
+    event: { kind: 'started', ...start } } }));
+});
+
+test('aktuell läsning från annan origin kan inte synkronisera en studieplan', async () => {
+  reset({ read: request => currentReply(request) });
+  await errorResponse(await read(post('lasa', currentRequest(), { requestOrigin: 'https://foreign.test' })), 403, 'csrf');
+  assert.deepEqual(calls(), []);
   assert.equal(state.writes.length, 0);
 });
 

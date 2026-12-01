@@ -3,7 +3,7 @@ import {
   parseStudyPlanDecision, parseStudyPlanDistanceTeaching, parseStudyPlanIssue, parseStudyPlanLevelRef,
   parseStudyPlanRevision, parseStudyPlanSnapshot, studyPlanDate, studyPlanEnum, studyPlanFields,
   studyPlanAt, studyPlanInt, studyPlanLabel, studyPlanLevelKey, studyPlanList, studyPlanNullable, studyPlanUnique,
-  studyPlanUuid, studyPlanCode, validPlannedStudyPeriod, type PlannedStudyDate, type StudyFact,
+  studyPlanUuid, studyPlanCode, validPlannedStudyPeriod, type PlannedStudyDate, type StudyFact, type StudyManualFactSource,
   type StudyPlanCatalogLevel, type StudyPlanContent, type StudyPlanDecision, type StudyPlanDistanceTeaching,
   type StudyPlanIssue, type StudyPlanLevelRef, type StudyPlanRevision, type StudyPlanSnapshot,
 } from './study-plan-model.ts';
@@ -25,7 +25,7 @@ export type StudyPlanDraftEdit = {
   compulsorySchoolSubjects?: StudyPlanContent['compulsorySchoolSubjects'];
   distanceTeaching?: StudyPlanDistanceTeaching;
 };
-export type StudyPlanEvent = { kind: 'started' | 'completed' | 'interrupted' } & StudyFact;
+export type StudyPlanEvent = { kind: 'started' | 'completed' | 'interrupted'; source: StudyManualFactSource } & StudyFact;
 export type StudyPlanActualEdit = { levelId: string; attemptId: string; event: StudyPlanEvent };
 export type StudyPlanCommand = StudyPlanScope & {
   commandId: string;
@@ -62,6 +62,10 @@ export type StudyPlanStatusReply = StudyPlanStatusRequest & { receipt: StudyPlan
 export type StudyPlanReadBase = StudyPlanScope & { on: string };
 export type StudyPlanCalendarYear = { schoolYear: number; htStart: string; htEnd: string; vtStart: string; vtEnd: string };
 export type StudyPlanScheduleRow = { revision: number; levelId: string; attemptId: string; firstPassOn: string; scheduledNow: boolean };
+const UNCOVERED_SCHEDULE_REASONS = ['no_published_lesson', 'ambiguous_attempt', 'unsupported_level'] as const;
+export type StudyPlanUncoveredScheduleRow = Pick<StudyPlanScheduleRow, 'revision' | 'levelId' | 'attemptId'> & {
+  reason?: typeof UNCOVERED_SCHEDULE_REASONS[number];
+};
 export type StudyPlanCurrentReply = StudyPlanReadBase & {
   view: 'current'; current: StudyPlanSnapshot | null; draft: StudyPlanSnapshot | null;
   latestRevision: number; history: StudyPlanRevision[]; canMakeCurrent: boolean;
@@ -71,6 +75,7 @@ export type StudyPlanCurrentReply = StudyPlanReadBase & {
   calendar?: StudyPlanCalendarYear[];
   dateSuggestions?: StudyPlanDateEdit[];
   schedule?: StudyPlanScheduleRow[];
+  uncoveredSchedule?: StudyPlanUncoveredScheduleRow[];
 };
 export type StudyPlanHistoryReply = StudyPlanReadBase & { view: 'history'; version: StudyPlanSnapshot | null; history: StudyPlanRevision[] };
 type DatedGroup = {
@@ -409,12 +414,14 @@ function parseImpact(value: unknown, on: string, target: StudyPlanImpactTarget):
 export function parseStudyPlanReadReply(value: unknown, request: StudyPlanReadRequest): StudyPlanReadReply {
   const keys = [...scopeFields, 'on', 'view'];
   const r = studyPlanFields(value, keys, ['current', 'draft', 'latestRevision', 'history', 'version', 'canMakeCurrent',
-    'sourceToken', 'basisStatus', 'basisIssues', 'availableLevels', 'swedishLevels', 'calendar', 'dateSuggestions', 'schedule', 'status', 'options', 'target', 'impact']);
+    'sourceToken', 'basisStatus', 'basisIssues', 'availableLevels', 'swedishLevels', 'calendar', 'dateSuggestions', 'schedule',
+    'uncoveredSchedule', 'status', 'options', 'target', 'impact']);
   const base = { ...expectScope(r, request), on: studyPlanDate(r.on) };
   if (base.on !== request.on || r.view !== request.view) invalidStudyPlan();
   switch (request.view) {
     case 'current': {
-      studyPlanFields(value, [...keys, 'current', 'draft', 'latestRevision', 'history', 'canMakeCurrent', 'sourceToken', 'basisStatus', 'basisIssues', 'availableLevels'], ['swedishLevels', 'calendar', 'dateSuggestions', 'schedule']);
+      studyPlanFields(value, [...keys, 'current', 'draft', 'latestRevision', 'history', 'canMakeCurrent', 'sourceToken', 'basisStatus', 'basisIssues', 'availableLevels'],
+        ['swedishLevels', 'calendar', 'dateSuggestions', 'schedule', 'uncoveredSchedule']);
       const latestRevision = studyPlanInt(r.latestRevision, 0), history = parseHistory(r.history);
       const current = studyPlanNullable(r.current, parseStudyPlanSnapshot), draft = studyPlanNullable(r.draft, parseStudyPlanSnapshot);
       const latest = history.find(item => item.revision === latestRevision);
@@ -446,11 +453,20 @@ export function parseStudyPlanReadReply(value: unknown, request: StudyPlanReadRe
           || typeof row.scheduledNow !== 'boolean' || (row.scheduledNow && firstPassOn > base.on)) invalidStudyPlan();
         return { revision, levelId, attemptId, firstPassOn, scheduledNow: row.scheduledNow };
       }, 1000), row => row.revision + '/' + row.attemptId) : undefined;
+      const uncoveredSchedule = Object.hasOwn(r, 'uncoveredSchedule') ? studyPlanUnique(studyPlanList(r.uncoveredSchedule, value => {
+        const row = studyPlanFields(value, ['revision', 'levelId', 'attemptId'], ['reason']);
+        const revision = studyPlanInt(row.revision), levelId = studyPlanUuid(row.levelId), attemptId = studyPlanUuid(row.attemptId);
+        const reason = Object.hasOwn(row, 'reason') ? studyPlanEnum(row.reason, UNCOVERED_SCHEDULE_REASONS) : undefined;
+        const level = [current, draft].find(item => item?.revision === revision)?.content.levels.find(item => item.id === levelId);
+        if (!level?.attempts.some(attempt => attempt.id === attemptId)) invalidStudyPlan();
+        return { revision, levelId, attemptId, ...(reason ? { reason } : {}) };
+      }, STUDY_PLAN_ROW_EDIT_LIMIT * 2), row => row.revision + '/' + row.attemptId) : undefined;
       return { ...base, view: request.view, current, draft, latestRevision, history, canMakeCurrent: r.canMakeCurrent, sourceToken: sourceToken(r.sourceToken),
         basisStatus: studyPlanEnum(r.basisStatus, ['ready', 'incomplete', 'unsupported']), basisIssues: studyPlanList(r.basisIssues, parseStudyPlanIssue),
         availableLevels: studyPlanUnique(studyPlanList(r.availableLevels, parseCatalogLevel, 3000), studyPlanLevelKey), ...calendar,
         ...(swedishLevels !== undefined ? { swedishLevels } : {}),
-        ...(dateSuggestions !== undefined ? { dateSuggestions } : {}), ...(schedule !== undefined ? { schedule } : {}) };
+        ...(dateSuggestions !== undefined ? { dateSuggestions } : {}), ...(schedule !== undefined ? { schedule } : {}),
+        ...(uncoveredSchedule !== undefined ? { uncoveredSchedule } : {}) };
     }
     case 'history': {
       studyPlanFields(value, [...keys, 'version', 'history']);

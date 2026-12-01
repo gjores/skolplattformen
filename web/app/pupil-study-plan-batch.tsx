@@ -28,7 +28,7 @@ type Preview<T> = {
 
 const selectStyle = 'min-w-0 w-full [&>select]:min-h-[var(--control-height)] [&>select]:text-base sm:[&>select]:text-sm';
 const eventLabels = { started: 'Faktisk start', completed: 'Faktiskt avslut', interrupted: 'Avbrott' } as const;
-const sourceLabels = { school_record: 'Skolans registrering', previous_school: 'Tidigare skola' } as const;
+const sourceLabels = { school_record: 'Skolans registrering', previous_school: 'Tidigare skola', published_schedule: 'Publicerat schema' } as const;
 
 function dateLabel(value: PlannedStudyDate) {
   if (!value) return 'Ej planerat';

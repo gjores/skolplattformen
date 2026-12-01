@@ -110,6 +110,7 @@ function setPlannedDates(content: StudyPlanContent, dates: StudyPlanDateEdit[]) 
 
 export async function mockStudyPlan(page: Page, options: {
   pupil: FixturePupil; readRole: () => Role; initial?: 'published' | 'published_unstarted'; impact?: boolean; dateSuggestion?: boolean; publishedSchedule?: boolean;
+  scheduleCoverage?: boolean;
 }) {
   const { pupil, readRole } = options;
   const scope = scopeOf(pupil), planId = id(pupil.programCode === 'SA25' ? 420 : 421);
@@ -134,6 +135,11 @@ export async function mockStudyPlan(page: Page, options: {
     attempt.plannedStart = { kind: 'day', date: '2026-08-17' };
     attempt.plannedEnd = { kind: 'day', date: '2026-10-01' };
     if (options.initial === 'published') attempt.actual.start = { on: '2026-08-19', source: { kind: 'school_record', id: id(480) } };
+    if (options.scheduleCoverage) {
+      attempt.actual.start = { on: '2026-08-24', source: { kind: 'published_schedule', id: id(483) } };
+      attempt.plannedEnd = { kind: 'term', schoolYear: 2026, term: 'VT' };
+      content.levels[1].attempts[0].plannedStart = { kind: 'term', schoolYear: 2026, term: 'HT' };
+    }
     if (options.impact) attempt.actual.end = { kind: 'completed', on: '2026-10-06', source: { kind: 'school_record', id: id(481) } };
     save(content, '2026-09-01');
   }
@@ -195,6 +201,8 @@ export async function mockStudyPlan(page: Page, options: {
         canMakeCurrent: readRole() === 'rektor', sourceToken: token, basisStatus: 'ready', basisIssues: [], availableLevels: [], calendar, dateSuggestions,
         ...(publishedSchedule && current ? { schedule: [{ revision: current.revision, levelId: current.content.levels[0].id,
           attemptId: current.content.levels[0].attempts[0].id, firstPassOn: '2026-08-24', scheduledNow: true }] } : {}),
+        ...(options.scheduleCoverage && current ? { uncoveredSchedule: [{ revision: current.revision, levelId: current.content.levels[1].id,
+          attemptId: current.content.levels[1].attempts[0].id, reason: 'unsupported_level' }] } : {}),
       };
       return route.fulfill({ json: result, headers });
     }

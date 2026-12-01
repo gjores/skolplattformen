@@ -92,9 +92,11 @@ Välj **Behöver följas upp** för att visa nivåer vars exakta planerade slut 
 
 Välj **Rätta eller registrera studiehändelse** för andra rättelser. Vid **Skolans registrering** skapar systemet källreferensen automatiskt. Om uppgiften kommer från **Tidigare skola** använder du referensen från överlämningen.
 
-När eleven har undervisning på nivån i det publicerade schemat visas **Schemalagd nu** under den aktuella passperioden. Första passets datum kan användas som planerad start. Välj **Använd första passets datum**, kontrollera perioden och spara ändringen.
+När det första entydiga undervisningspasset i det publicerade schemat har börjat sätts studiestarten på nivån automatiskt när skolan läser studieplanen. Datumet visas med källan **Publicerat schema**, och nivån blir **Påbörjad**. Eleven behöver tillhöra klassen eller undervisningsgruppen på passets dag. Ett inställt pass hoppas över. När ett pass flyttas före starten används den nya tiden.
 
-Välj **Bekräfta faktisk start** när skolan har kontrollerat att eleven har börjat. Ange datumet och välj **Bekräfta start**. Du kan välja första passets datum i formuläret om det stämmer med elevens faktiska start. När bekräftelsen har sparats visar nivån **Påbörjad** automatiskt.
+Planerad period visas även före publicering och innan första passet. När schemat har publicerats för den planerade perioden visar **Saknar publicerat ämnespass** eller **Kontrollera schemakoppling** varför en rad behöver följas upp. Kontrollera elevens klass eller undervisningsgrupp och passet i **Schema → Granska**. Välj **Behöver följas upp** för att hitta dessa rader i studieplanen.
+
+Använd **Bekräfta faktisk start** vid en manuell registrering och **Rätta eller registrera studiehändelse** för att rätta startdatum eller registrera en uppgift från tidigare skola. En redan registrerad start bevaras när schemat publiceras på nytt.
 
 Rektor kan använda **Registrera beslut** för att föra in ett redan fattat beslut. För reducerat program anger du beslutsreferensen inom åtgärdsprogrammet, datum och omfattning. Ange vilka nivåer som berörs när de framgår av beslutet. Nivåerna visas som **Reducerad** under beslutets giltighet. Om nivåerna ännu saknas visas omfattningen i planens beslutsavsnitt. Registrerade studiedatum finns kvar.
 

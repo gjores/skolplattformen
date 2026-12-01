@@ -900,6 +900,26 @@ test('Studieplan visar publicerat schema och håller förslag skilt från faktis
   verify();
 });
 
+test('Studieplan visar automatisk studiestart och vilken planerad aktivitet som saknar ett pass', async ({ page }) => {
+  const verify = await mockApp(page, 'rektor', true);
+  const fixture = await mockStudyPlan(page, { pupil: studyPreviewPupils.bf, readRole: () => 'rektor',
+    initial: 'published', publishedSchedule: true, scheduleCoverage: true });
+  await page.goto(`${base}?vy=elever`);
+  await openStudyPlan(page, studyPreviewPupils.bf);
+  const english = studyLevelRow(page, fixture.levelName);
+  await expect(english.getByText('Påbörjad', { exact: true })).toBeVisible();
+  await english.getByRole('button', { name: 'Visa detaljer för ' + fixture.levelName, exact: true }).click();
+  await expect(page.getByText('2026-08-24 · Publicerat schema', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Behöver följas upp', exact: true }).click();
+  await expect(english).toHaveCount(0);
+  const work = studyLevelRow(page, fixture.diplomaWorkName);
+  await work.getByRole('button', { name: 'Kontrollera schemakoppling för ' + fixture.diplomaWorkName, exact: true }).click();
+  await expect(page.getByText('Den här aktiviteten behöver kontrolleras manuellt i det publicerade schemat.')).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await fits(page);
+  verify();
+});
+
 test('Studieplan föreslår gruppens datum som planerad period', async ({ page }) => {
   const verify = await mockApp(page, 'rektor', true);
   const fixture = await mockStudyPlan(page, { pupil: studyPreviewPupils.sa, readRole: () => 'rektor', dateSuggestion: true });
