@@ -12,15 +12,15 @@ function message(error: unknown): string {
   }
   return 'Underlaget kunde inte läsas. Villkoren går att ändra ändå; klasser, grupper, ämnen och lärare visas när läsningen lyckas.';
 }
-export type SchemaUnderlagLas = { forslag: SchemaForslag | null; loading: boolean; error: string | null; reload: () => void };
+export type SchemaUnderlagLas = { forslag: SchemaForslag | null; aktuell: boolean; loading: boolean; error: string | null; reload: () => void };
 
 /**
  * Underlaget före första förslaget (05.2-SM-UXF-11). Läses när inget förslag finns och på nytt när grunden i villkoren ändras
  * (det som avgör vilka pass som finns). Tidsvillkor läser inte om. Motorn anropas inte och svaret blir aldrig utkastets bas.
  */
 export function useSchemaUnderlag({ enabled, request, extra = '', onSessionLost }: { enabled: boolean; request: SchemaForslagRequest; /** Mer än grunden som ska läsa om, till exempel salregister och salbehov. */ extra?: string; onSessionLost: () => void }): SchemaUnderlagLas {
-  const scope = `${request.unitId}:${request.schoolYear}:${request.period}`, key = `${scope}:${villkorNyckel(schemaGrund(request.villkor))}:${extra}`;
   const [state, setState] = useState<{ key: string; scope: string; forslag: SchemaForslag | null; error: string | null } | null>(null), [attempt, setAttempt] = useState(0);
+  const scope = `${request.unitId}:${request.schoolYear}:${request.period}`, key = `${scope}:${villkorNyckel(schemaGrund(request.villkor))}:${extra}:${attempt}`;
   // Begäran följer med i en ref så att ett ändrat tidsvillkor inte läser om; `key` avgör när läsningen görs.
   const body = useRef(request);
   useEffect(() => { body.current = request; });
@@ -39,7 +39,9 @@ export function useSchemaUnderlag({ enabled, request, extra = '', onSessionLost 
       });
     }, 400);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [enabled, key, scope, attempt, onSessionLost]);
+  }, [enabled, key, scope, onSessionLost]);
   const current = state?.scope === scope ? state : null;
-  return { forslag: current?.forslag ?? null, loading: enabled && current?.key !== key, error: enabled && current?.key === key ? current.error : null, reload: () => setAttempt(n => n + 1) };
+  const settled = enabled && current?.key === key;
+  return { forslag: current?.forslag ?? null, aktuell: settled && current.error === null, loading: enabled && !settled,
+    error: settled ? current.error : null, reload: () => setAttempt(n => n + 1) };
 }

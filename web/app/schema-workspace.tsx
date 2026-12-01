@@ -1047,7 +1047,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const salkrockar = () => new Set((kontroll?.violations ?? []).filter(v => (SALFEL as readonly string[]).includes(v.code)).flatMap(v => v.lessons));
   /** Förhandsgranskning (05.2-SM-UXF-41): salarna väljs i appen och hela schemat prövas av motorns kontroll. Inget ändras i utkastet. */
   async function forhandsgranskaSalar() {
-    if (!base || !forslag || redigeringStoppad || busy || checking || running.current || grundAndrad || issues.length) return;
+    if (!base || !forslag || salsattningStopp || busy || checking || running.current) return;
     const nyckel = salsattningsNyckel;
     const resultat = tilldelaSalar(passMedSal, { rooms: (salbild ?? forslag).rooms, egna: provade.egna, lasta: new Set(Object.keys(utkast.locked)), datum: new Set(datedOverrides.map(a => a.lesson)), krockar: salkrockar() });
     if (!resultat.tilldelade.length) { setSalsattning({ resultat, kontroll: { status: 'ok' }, nyckel, svar: null }); return; }
@@ -1070,7 +1070,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   }
   /** Använd: alla föreslagna salar läggs i utkastet som ett steg i Ångra. Dag och starttid kommer oförändrade från utkastet. */
   function anvandSalar() {
-    if (!base || !forslag || !salsattning?.svar || salsattning.kontroll.status !== 'ok' || salsattning.nyckel !== salsattningsNyckel || redigeringStoppad || busy || checking || running.current) return;
+    if (!base || !forslag || !salsattning?.svar || salsattning.kontroll.status !== 'ok' || salsattning.nyckel !== salsattningsNyckel || salsattningStopp || busy || checking || running.current) return;
     const tilldelade = salsattning.resultat.tilldelade, svar = salsattning.svar;
     const action: SchemaUtkastAtgard = { type: 'placement', lesson: tilldelade[0].lesson, placements: salsattningPlaceringar(forslag.lessons, tilldelade), rooms: svar.rooms };
     if (schemaUtkast(utkast, action) === utkast) { setMoveError('Salarna stämmer inte längre med utkastets pass och lås. Inget har ändrats. Förhandsgranska igen.'); return; }
@@ -1913,11 +1913,18 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     {!forslag && !busy && !error && <p className="empty-state">Inget förslag ännu. Välj vad schemat gäller, se över villkoren och ta fram ett schemaförslag.</p>}
   </>;
   const regelformId = `${resultHeading}-regler`;
-  // Utkastet och villkoren som en förhandsgranskning av salar gäller. Ändras något av dem är den inaktuell.
-  const salsattningsNyckel = JSON.stringify([utkast.placements, utkast.locked, provadeKey, salNyckel, datedOverrides.length]);
+  // En kvarvarande salbild kan visas under omläsning. Förhandsgranskning och användning behöver den aktuella läsningen.
+  const salsattningStopp = redigeringStoppad ? 'Utkastet behöver läsas eller sparas innan salar kan tilldelas.'
+    : grundAndrad ? 'Underlaget har ändrats. Ta fram ett nytt förslag innan salar tilldelas.'
+    : issues.length ? 'Rätta felen i villkoren först.'
+    : villkor.salregister && underlagLas.loading ? 'Läser aktuella salar och salbehov…'
+    : villkor.salregister && underlagLas.error ? 'Det aktuella salunderlaget kunde inte läsas. Läs underlaget igen i Förbered.'
+    : villkor.salregister && (!underlagLas.aktuell || !salbild) ? 'Salunderlaget stämmer inte med schemat. Räkna om schemat innan du tilldelar salar.'
+    : null;
+  const salsattningsNyckel = JSON.stringify([utkast.placements, utkast.locked, provadeKey, salNyckel, salbild?.fingerprint, datedOverrides.map(datum => datum.lesson)]);
   const underkanda = salkrockar(), utanSal = passMedSal.filter(l => l.day !== null && l.roomIds.length > 0 && (l.roomId === null || !l.roomIds.includes(l.roomId) || underkanda.has(l.id))).length;
-  const salsattningsvy = forslag && !fonster && <Salsattningspanel utanSal={utanSal} visning={salsattning} inaktuell={!!salsattning && salsattning.nyckel !== salsattningsNyckel} busy={busy || checking} roomName={roomName}
-    stopp={redigeringStoppad ? 'Utkastet behöver läsas eller sparas innan salar kan tilldelas.' : grundAndrad ? 'Underlaget har ändrats. Ta fram ett nytt förslag innan salar tilldelas.' : issues.length ? 'Rätta felen i villkoren först.' : null}
+  const salsattningsvy = forslag && !fonster && <Salsattningspanel utanSal={utanSal} visning={salsattning} inaktuell={!!salsattning && (!!salsattningStopp || salsattning.nyckel !== salsattningsNyckel)} busy={busy || checking} roomName={roomName}
+    stopp={salsattningStopp}
     onForhandsgranska={() => void forhandsgranskaSalar()} onAnvand={anvandSalar} onAvbryt={() => setSalsattning(null)}/>;
   // Vad nästa Ångra avser, i klartext.
   const senasteSteg = utkast.undo.at(-1), angraText = senasteSteg && arbetsvillkorSteg(senasteSteg) ? `Ångra: ${senasteSteg.text.charAt(0).toLocaleLowerCase('sv')}${senasteSteg.text.slice(1)}` : 'Ångra';
