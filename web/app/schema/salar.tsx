@@ -1,13 +1,13 @@
 'use client';
 // Salar (05.2-SM-UXF-22): salregister och salbehov enligt designvyn Salar. Formuläret och tabellen läser och skriver samma `villkor.salbehov`.
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { SchemaForslag, SchemaVillkor } from '@/lib/schema-contract.ts';
 import { ALLMAN_SALTYP, SALTYP_FORSLAG, SCHEMA_SAL_LIMITS, SCHEMA_UNDERVISNINGSFORMER, UNDERVISNINGSFORM_NAMN, andraSal, laggTillSal, lampligaSalar, overforSalnamn, salbehovFel, salnamnLedigt, sattSalbehov,
   taBortSal, tomtSalbehov, type SchemaSal, type SchemaSalbehov, type SchemaSalbehovLage, type SchemaSalregister, type SchemaUndervisningsform } from '@/lib/schema-salregister.ts';
-import { salbehovLageNamn, salbehovText, saltabellRader, type SaltabellRad } from '@/lib/schema-saltabell.ts';
+import { salbehovLageNamn, salbehovText, saltabellRader, type SaltabellFilter, type SaltabellRad } from '@/lib/schema-saltabell.ts';
 import { Saltabell } from './saltabell.tsx';
 import { overforingTillSkolan } from '@/lib/skolsalar.ts';
 import type { Skolsalar } from './use-skolsalar.ts';
@@ -18,9 +18,12 @@ export type SalarProps = { villkor: SchemaVillkor; /** Förslaget eller underlag
 const FALT = 'rounded-md border border-input bg-background p-2 min-h-(--control-height) w-full';
 const KRYSS = 'schema-val';
 const lika = (a: string, b: string) => a.toLocaleLowerCase('sv') === b.toLocaleLowerCase('sv');
+const allaSalbehov: SaltabellFilter = { sok: '', lage: 'alla' };
 
 export function Salar({ villkor: v, kalla, disabled, besked, onChange, skola }: SalarProps) {
   const rubrik = useId(), [vy, setVy] = useState<'formular' | 'tabell'>('formular'), [vald, setVald] = useState('');
+  const [tabellFilter, setTabellFilter] = useState<SaltabellFilter>(allaSalbehov);
+  const salbehovRubrik = useRef<HTMLHeadingElement>(null);
   const register = v.salregister ?? null, iSkolan = register?.kalla === 'skola';
   const rader = useMemo(() => kalla ? saltabellRader(kalla, v) : [], [kalla, v]);
   const obesvarade = rader.filter(r => r.behov === null).length, hinder = rader.filter(r => r.hinder);
@@ -35,7 +38,14 @@ export function Salar({ villkor: v, kalla, disabled, besked, onChange, skola }: 
         {hinder.length > 0 && <span className="status-badge warning">{hinder.length} utan lämplig sal</span>}
         {okandaPlatser > 0 && <span className="status-badge">Platser saknas för {okandaPlatser} {okandaPlatser === 1 ? 'sal' : 'salar'}</span>}
       </p>
-      {obesvarade > 0 && <p className="schema-note">Obesvarat betyder inte att sal inte behövs. Passen läggs utan sal och räknas inte som klara.</p>}
+      {obesvarade > 0 && <div className="flex flex-wrap items-center gap-2">
+        <p className="schema-note">Pass med obesvarade salbehov blir utan sal. Ange behoven så kan pass som behöver sal få en tilldelning.</p>
+        {register && register.salar.length > 0 && <Button type="button" variant="outline" aria-controls={rubrik + '-salbehov'} onClick={() => {
+          setTabellFilter({ sok: '', lage: 'obesvarat' });
+          setVy('tabell');
+          requestAnimationFrame(() => salbehovRubrik.current?.focus());
+        }}>Visa obesvarade salbehov</Button>}
+      </div>}
     </div>
     {skola && <Overforing v={v} skola={skola} disabled={disabled} onChange={onChange}/>}
     {(!skola || skola.status !== 'ok') && !register && v.salar.length > 0 && <div className="rounded-md border border-border p-3 space-y-2" style={{ background: 'var(--info-surface)' }} data-overforing>
@@ -46,16 +56,19 @@ export function Salar({ villkor: v, kalla, disabled, besked, onChange, skola }: 
     <Register v={v} disabled={disabled} onChange={onChange} skola={skola}/>
     {register && register.salar.length > 0 && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-semibold">Salbehov per undervisning</h3>
+        <h3 id={rubrik + '-salbehov'} ref={salbehovRubrik} tabIndex={-1} className="font-semibold">Salbehov per undervisning</h3>
         <fieldset className="flex gap-2"><legend className="sr-only">Visa salbehov som</legend>
           <Button type="button" variant={vy === 'formular' ? 'secondary' : 'outline'} aria-pressed={vy === 'formular'} onClick={() => setVy('formular')}>Formulär</Button>
-          <Button type="button" variant={vy === 'tabell' ? 'secondary' : 'outline'} aria-pressed={vy === 'tabell'} onClick={() => setVy('tabell')}>Tabell</Button>
+          <Button type="button" variant={vy === 'tabell' ? 'secondary' : 'outline'} aria-pressed={vy === 'tabell'} onClick={() => {
+            if (vy !== 'tabell') setTabellFilter(allaSalbehov);
+            setVy('tabell');
+          }}>Tabell</Button>
         </fieldset>
       </div>
       {!kalla ? <p className="empty-state">{besked ?? 'Undervisningarna visas när underlaget är läst.'}</p>
         : rader.length === 0 ? <p className="empty-state">Underlaget har inga undervisningar att ange salbehov för.</p>
         : vy === 'formular' ? <Salbehov key={vald || rader[0].ref} v={v} register={register} rader={rader} vald={vald || rader[0].ref} onVald={setVald} disabled={disabled} onChange={onChange}/>
-        : <Saltabell villkor={v} rader={rader} disabled={disabled} onChange={onChange} onOppna={ref => { setVald(ref); setVy('formular'); }}/>}
+        : <Saltabell villkor={v} rader={rader} filter={tabellFilter} onFilter={setTabellFilter} disabled={disabled} onChange={onChange} onOppna={ref => { setVald(ref); setVy('formular'); }}/>}
       {hinder.length > 0 && <div className="rounded-md border border-border p-3 space-y-2" style={{ background: 'var(--warning-surface)' }} data-salhinder>
         <h3 className="font-semibold">Hinder</h3>
         <ul className="grid gap-2">{hinder.map(r => <li key={r.ref} className="flex flex-wrap items-center justify-between gap-2">

@@ -134,6 +134,12 @@ test('tabellen ändrar 20 undervisningar på en gång, bevarar två undantag och
   const behov = salar.locator('[data-salbehov]');
   await expect(behov.getByRole('radio', { name: 'Lämplig allmän sal' })).toBeChecked();
   await expect(behov.locator('[data-lampliga] li', { hasText: 'A102' })).toContainText('20 platser, gruppen har 22 elever.');
+  await salar.getByRole('button', { name: 'Visa obesvarade salbehov', exact: true }).click();
+  await expect(salar.getByRole('heading', { name: 'Salbehov per undervisning', exact: true })).toBeFocused();
+  await expect(tabell.getByRole('combobox', { name: 'Salbehov', exact: true })).toHaveValue('obesvarat');
+  await expect(tabell.locator(`[data-rad="${filtrerade[5].ref}"]`)).toHaveCount(0);
+  await expect(tabell.locator(`[data-rad="${filtrerade[0].ref}"]`)).toContainText('Obesvarat');
+  await expect(tabell.getByText('0 valda', { exact: true })).toBeVisible();
   expect(berakningar).toHaveLength(0);
 });
 

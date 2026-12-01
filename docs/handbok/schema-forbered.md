@@ -99,6 +99,8 @@ Salregistret hör till skolenheten och gäller i alla schemautkast för skolan. 
 
 Varje sal får ett fast ID. Du kan byta namn på en sal eller ta bort en annan sal utan att lagda pass hamnar i fel sal.
 
+En ny sal blir tillgänglig för undervisningar vars salbehov den uppfyller. Redan placerade pass behåller sin sal så länge den passar. För pass som behöver en sal i det sparade schemat kan du välja **Tilldela salar och behåll tiderna** och granska förslaget.
+
 - **Allmän sal** är saltypen för salar som kan användas av undervisning utan särskilda krav.
 - Lämna **Platser** tomt om antalet är okänt. Kapaciteten kontrolleras då inte för den salen. Ett tomt fält betyder inte att salen rymmer alla.
 - En borttagen sal försvinner ur salbehov som pekade på den, i alla schemautkast för skolan. Ett krav som bara gällde den salen blir obesvarat. Pass som låg i salen står utan sal tills de får en ny.
@@ -134,6 +136,8 @@ Inget ändras förrän du väljer **Spara salbehov**. **Avbryt** återställer f
 Är elevantalet eller salens platser okända står *Kapaciteten är inte kontrollerad*. Salen sorteras inte bort, men appen har inte kontrollerat att gruppen får plats.
 
 ### Ändra många salbehov samtidigt
+
+Välj **Visa obesvarade salbehov** i Salar för att öppna tabellen med just de undervisningarna. Markera undervisningar som har samma behov. Hantera exempelvis idrott och laborationer separat från undervisning som kan använda en allmän sal.
 
 1. Välj **Tabell** under Salbehov per undervisning.
 2. Sök eller filtrera fram undervisningarna.

@@ -16,10 +16,11 @@ type Typ = SalAndring['typ'];
 const ANDRING: Record<Typ, string> = { satt: 'Sätt salbehov', lagg_till: 'Lägg till salalternativ', ersatt: 'Ersätt salalternativ', ta_bort: 'Ta bort salalternativ', rensa: 'Ta bort eget undantag' };
 const und = (n: number) => `${n} ${n === 1 ? 'undervisning' : 'undervisningar'}`;
 
-export function Saltabell({ villkor: v, rader, disabled, onChange, onOppna }: { villkor: SchemaVillkor; rader: SaltabellRad[]; disabled: boolean;
+export function Saltabell({ villkor: v, rader, filter, onFilter, disabled, onChange, onOppna }: { villkor: SchemaVillkor; rader: SaltabellRad[];
+  filter: SaltabellFilter; onFilter: (filter: SaltabellFilter) => void; disabled: boolean;
   onChange: (next: SchemaVillkor, text: string) => void; onOppna: (ref: string) => void }) {
   const id = useId(), register = v.salregister!;
-  const [filter, setFilter] = useState<SaltabellFilter>({ sok: '', lage: 'alla' }), [markerade, setMarkerade] = useState<string[]>([]);
+  const [markerade, setMarkerade] = useState<string[]>([]);
   const [typ, setTyp] = useState<Typ>('satt'), [lage, setLage] = useState<SchemaSalbehov['lage']>('allman'), [saltyp, setSaltyp] = useState(''), [utr, setUtr] = useState<string[]>([]);
   const [form, setForm] = useState<SchemaUndervisningsform>('utomhus'), [salar, setSalar] = useState<string[]>([]), [visning, setVisning] = useState<{ nyckel: string; data: SalForhandsvisning } | null>(null), [klart, setKlart] = useState('');
   const visade = saltabellFiltrera(rader, filter), visadeRef = new Set(visade.map(r => r.ref));
@@ -41,13 +42,13 @@ export function Saltabell({ villkor: v, rader, disabled, onChange, onOppna }: { 
   return <div className="space-y-3" data-saltabell>
     <p className="schema-note">Samma salbehov som i formuläret, i tabellform för att jämföra och ändra många samtidigt.</p>
     <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end">
-      <label htmlFor={`${id}-sok`} className="grid gap-1 text-sm">Sök undervisning eller grupp<Input id={`${id}-sok`} type="search" value={filter.sok} onChange={e => setFilter({ ...filter, sok: e.target.value })}/></label>
-      <label className="grid gap-1 text-sm">Salbehov<select className={FALT} value={filter.lage} onChange={e => setFilter({ ...filter, lage: e.target.value as SaltabellFilter['lage'] })}>
+      <label htmlFor={`${id}-sok`} className="grid gap-1 text-sm">Sök undervisning eller grupp<Input id={`${id}-sok`} type="search" value={filter.sok} onChange={e => onFilter({ ...filter, sok: e.target.value })}/></label>
+      <label className="grid gap-1 text-sm">Salbehov<select className={FALT} value={filter.lage} onChange={e => onFilter({ ...filter, lage: e.target.value as SaltabellFilter['lage'] })}>
         <option value="alla">Alla</option><option value="obesvarat">Obesvarat</option><option value="allman">{salbehovLageNamn.allman}</option><option value="sarskild">{salbehovLageNamn.sarskild}</option>
         <option value="ingen">{salbehovLageNamn.ingen}</option><option value="hinder">Utan lämplig sal</option></select></label>
     </div>
     <p className="flex flex-wrap items-center gap-3"><span>Visar {visade.length} av {und(rader.length)}.</span>
-      {(filter.sok || filter.lage !== 'alla') && <Button type="button" variant="outline" size="sm" onClick={() => setFilter({ sok: '', lage: 'alla' })}>Rensa filter</Button>}</p>
+      {(filter.sok || filter.lage !== 'alla') && <Button type="button" variant="outline" size="sm" onClick={() => onFilter({ sok: '', lage: 'alla' })}>Rensa filter</Button>}</p>
     <fieldset className="rounded-md border border-border p-3 space-y-3" data-massandring><legend className="px-1 text-sm font-medium">Ändra flera undervisningar</legend>
       <p className="flex flex-wrap items-center gap-3"><strong>{valda.length} valda</strong>
         <Button type="button" variant="outline" size="sm" disabled={!visade.length || valda.length === visade.length} onClick={() => setMarkerade(visade.map(r => r.ref))}>Markera alla {visade.length} filtrerade</Button>
