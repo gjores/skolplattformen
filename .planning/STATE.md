@@ -3,32 +3,34 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "05.3"
 current_phase_name: Klassorganisation
-current_plan: "SP-12 nivåtabell och förtydligad studieplansuppföljning installerade på 3012."
+current_plan: "SP-13 studiestart från schema och kontroll vid publicering installerade på 3012."
 status: in_progress
-stopped_at: "Det rapporterade falska uppföljningsbehovet för Engelska verifierat borttaget på 3012. Faktiskt avslut och källreferenser prövade skyddat i isolerad miljö."
-last_updated: "2026-11-30"
-last_activity: 2026-11-30
-last_activity_desc: "SP-12-rättningen verifierad och installerad på 3012. Befintliga studieplaner, övriga verksamhetsdata och schemavägar bevarades."
+stopped_at: "Automatisk studiestart, namngivna uppföljningar och omladdning verifierade isolerat. Ny app och läskontroll installerade på 3012."
+last_updated: "2026-12-01"
+last_activity: 2026-12-01
+last_activity_desc: "SP-13 verifierad och installerad på 3012. Befintliga studieplaner och schemaunderlag bevarades."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
-elevmottagande_runtime_revision: af166843f061b6f282353a95e4eebb0b3ae31e37
+elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
 elevmottagande_group_dialog_migration: "20261130100000"
-study_plan_trial_revision: af166843f061b6f282353a95e4eebb0b3ae31e37
-study_plan_trial_status: level_table_followup_fix_trial_3012_pass_awaiting_user_trial
+study_plan_trial_revision: 0bed7cc0357197c5065651b66fe851d04290480f
+study_plan_trial_status: published_schedule_start_and_coverage_3012_pass_awaiting_user_trial
 study_plan_actual_batch_migration: "20261130120000"
+study_plan_schedule_start_migration: "20261201101000"
+study_plan_schedule_coverage_migration: "20261201102000"
 state_head: 13700ccb1cf54462a80a8c7a1866a46defb57a80
 progress:
   total_phases: 8
   completed_phases: 3
-  total_plans: 102
-  completed_plans: 101
+  total_plans: 103
+  completed_plans: 102
 verification_worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_worker_status: calendar_actual_36_pass_tjanst_regression_88_pass_cleanup_complete
 worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_159_pass
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: af166843f061b6f282353a95e4eebb0b3ae31e37
+schema_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 schema_candidate_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
 schema_candidate_status: swedish_groups_app_and_migration_verified_with_synthetic_planning
 schema_motor_contract_version: 5
@@ -38,6 +40,8 @@ schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
 user_trial_status: swedish_groups_installed_awaiting_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-01 – Studiestart från schema och kontroll vid publicering på 3012.** Första entydiga publicerade passet kan sätta studiestarten. Granska visar elever och planerade nivåer som behöver följas upp före och efter publicering. Elevkortet visar samma behov på berörda rader. Med syntetiska elever verifierades publicering, rätt datum och källa, dator och telefon, skyddade skolgränser och bevarad planhistorik. [SP-13 verifiering](phases/05.3-klassorganisation/05.3-SP-13-SUMMARY.md)
 
 **2026-11-30 – Förtydligad studieplansuppföljning på 3012.** När ett framtida läsår visas jämförs planerat slut med dagens datum. Om datumet har passerat visar raden orsaken och möjliga åtgärder. Skolans egen källreferens skapas automatiskt. Samma planversion och radantal verifierades som rektor före och efter bytet. Skrivproven kördes isolerat på syntetiska uppgifter. [SP-12 verifiering](phases/05.3-klassorganisation/05.3-SP-12-SUMMARY.md#förtydligad-uppföljning-2026-11-30)
 
