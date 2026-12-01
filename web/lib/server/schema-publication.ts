@@ -95,7 +95,11 @@ function placedDraft(draft: SchemaDraftDocument) {
 async function checkSource(read: ReadBasis, draft: SchemaDraft) {
   const hash = await schemaDraftSourceHash(read, [draft.basisVillkor, draft.workingVillkor]);
   if (hash !== draft.sourceHash) throw draftChanged();
-  if (read.plan.version?.status !== 'published' || !read.basis.time.current || read.basis.time.status !== 'faststalld'
+  const { version } = read.plan;
+  if (version?.status !== 'published') throw new Deny('conflict', 409, {
+    reason: 'schema_publication_tjanst_not_published', ...(version && { tjanstVersionNo: version.versionNo }),
+  });
+  if (!read.basis.time.current || read.basis.time.status !== 'faststalld'
     || !read.sourceRefs.calendarVersionId || !read.datedBasis.complete) throw notReady();
 }
 

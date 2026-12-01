@@ -2105,7 +2105,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       saved={spara.ready && spara.draftId && spara.contentHash && sparstatus.phase === 'saved' && !sparstatus.dirty
         && !bokadAktivitet && forslag && forslag.metrics.placed > 0 && forslag.metrics.unplaced === 0
           ? { draftId: spara.draftId, revision: sparstatus.revision, contentHash: spara.contentHash } : null}
-      disabled={busy || checking || granskarOmrakning || granskaStale} onSessionLost={onSessionLost} />}
+      disabled={busy || checking || granskarOmrakning || granskaStale} onReadDraft={spara.read} onSessionLost={onSessionLost} />}
     {!fonster && <GranskaUtkast key={granskaScope} forslag={forslag} lessons={passMedSal} kontroll={kontroll} checking={checking || busy} stale={granskaStale}
       datum={datumSvar} datedOverrides={datedOverrides} intentional={intentionalKeys} active={visaGranska}
       elevkvalitet={elevkvalitet} senGrans={provade.lateAfterMin} kanProva={!redigeringStoppad && !granskaStale} kanSalsatta={utanSal > 0}

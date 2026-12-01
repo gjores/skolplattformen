@@ -13,6 +13,7 @@ export class ApiError extends Error {
   /** Validerade verksamhetsfel för undervisningens uppdelning. */
   public issues: string[];
   public schemaNyttProv: SchemaNyttProvHinder | null;
+  public tjanstVersionNo: number | null;
   constructor(
     code: string,
     status: number,
@@ -22,6 +23,7 @@ export class ApiError extends Error {
     reason: string | null = null,
     issues: string[] = [],
     schemaNyttProv: SchemaNyttProvHinder | null = null,
+    tjanstVersionNo: number | null = null,
   ) {
     super(messageText(code));
     this.name = 'ApiError';
@@ -33,6 +35,7 @@ export class ApiError extends Error {
     this.reason = reason;
     this.issues = issues;
     this.schemaNyttProv = schemaNyttProv;
+    this.tjanstVersionNo = tjanstVersionNo;
   }
 }
 
@@ -145,7 +148,10 @@ async function request<T>(
       const issues = Array.isArray(rawIssues) && rawIssues.length > 0 && rawIssues.length <= 20
         && rawIssues.every(x => typeof x === 'string' && x.length > 0 && x.length <= 4000 && !Array.from(x).some(c => c.charCodeAt(0) < 32 && !['\t', '\n', '\r'].includes(c))) ? rawIssues as string[] : [];
       const provhinder = reason === 'schema_nytt_prov_unresolved' && response.status === 409 ? parseSchemaNyttProvHinder(error.details) : null;
-      throw new ApiError(code, response.status, correlationId, details, hasExplicitCode, reason, issues, provhinder);
+      const versionNo = reason === 'schema_publication_tjanst_not_published' && code === 'conflict' && response.status === 409
+        ? (error.details as { tjanstVersionNo?: unknown }).tjanstVersionNo : null;
+      const tjanstVersionNo = typeof versionNo === 'number' && Number.isSafeInteger(versionNo) && versionNo > 0 ? versionNo : null;
+      throw new ApiError(code, response.status, correlationId, details, hasExplicitCode, reason, issues, provhinder, tjanstVersionNo);
     }
     if (unexpectedEpoch) {
       throw new DOMException('Begäran tillhör en tidigare kontext.', 'AbortError');

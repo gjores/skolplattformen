@@ -776,6 +776,14 @@ function ProtectedShell() {
 
   // Tjänstefördelning och Bemanning delar planeringsvalets skola och läsår utan att skriva dem i adressen.
   function tjanstPlanning(): Partial<TjanstPlanningSelection> | null {
+    if (view === 'tjanst') {
+      const query = new URLSearchParams(window.location.search);
+      const unitId = query.get('planeringsskola'), schoolYear = query.get('planeringslasar');
+      if (query.get('tjpanel') === 'publicering' && unitId && schoolYear) {
+        // Planeringsvalet kontrollerar skolan mot behöriga skolor och läsåret mot tillåtna år.
+        return { unitId, schoolYear: Number(schoolYear) };
+      }
+    }
     const planning = planningLocation?.planning;
     return planning ? { ...(planning.unitId !== undefined ? { unitId: planning.unitId } : {}), ...(planning.schoolYear !== undefined ? { schoolYear: planning.schoolYear } : {}) } : null;
   }

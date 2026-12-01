@@ -142,7 +142,12 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
   useLayoutEffect(() => { matrixCurrent.current = { data, view, versionId }; }, [data, view, versionId]);
   const [notice, setNotice] = useState<string | null>(null), [pageError, setPageError] = useState<TjanstFailure | null>(null), [pendingCheck, setPendingCheck] = useState(false), [recovering, setRecovering] = useState(true);
   const [dialog, setDialog] = useState<Dialog | null>(null), [marked, setMarked] = useState<string[]>([]), [markError, setMarkError] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false), [checking, setChecking] = useState(false), [busy, setBusy] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return query.get('tjpanel') === 'publicering' && query.get('planeringsskola') === unitId
+      && query.get('planeringslasar') === String(schoolYear);
+  });
+  const [checking, setChecking] = useState(false), [busy, setBusy] = useState(false);
   const [dialogData, setDialogData] = useState<TjanstPlanRead | null>(null), [form, setForm] = useState<TjanstFormCache>({}), [formDirty, setFormDirty] = useState(false);
   const [pendingRowInput, setPendingRowInput] = useState<TjanstFormCache | null>(null);
   const [support, setSupport] = useState<TjanstYearReply | null>(null), [acceptedCatalog, setAcceptedCatalog] = useState<TjanstYearCatalogReply | null>(null);

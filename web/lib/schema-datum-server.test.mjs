@@ -154,10 +154,10 @@ const input = () => ({ ...state.fixture.request, contractVersion: SCHEMA_CONTRAC
   placements: state.fixture.placements, datedOverrides: [state.fixture.change()], dates: [] });
 const request = (body = input(), headers = {}) => new Request('http://localhost:5199/api/schema/datum', { method: 'POST', headers: { Origin: 'http://localhost:5199', 'Content-Type': 'application/json', 'X-Context-Epoch': '1', ...headers }, body: JSON.stringify(body) });
 
-async function savedPublicationDraft({ moveLesson = false } = {}) {
+async function savedPublicationDraft({ moveLesson = false, version = { id: id(71), status: 'published', versionNo: 1 } } = {}) {
   reset();
   const { plan, basis, request: proposal } = state.fixture;
-  plan.version = { id: id(71), status: 'published', versionNo: 1 };
+  plan.version = version;
   plan.classes.forEach((c, i) => {
     const key = i === 0 ? 'foundation:MATE:1:MATE1000X' : 'alternative:foundation:HIST:1:HIST1000X+MATE:1:MATE1000X';
     const sourceKey = `class_timplan:${c.classId}:2026:${key}`;
@@ -235,6 +235,34 @@ test('publicering räknar ett flyttat pass på det nya datumet och tar bort det 
   assert.ok(track.days.includes('2026-11-04'));
   assert.equal(track.days.includes('2026-11-03'), false);
   assert.ok(track.passes.some(pass => pass.originalOn === '2026-11-03' && pass.on === '2026-11-04'));
+});
+
+test('publicering anger att schemats egen tjänstefördelning ännu är ett utkast', async () => {
+  const version = { id: id(73), status: 'draft', versionNo: 3 };
+  const publication = await savedPublicationDraft({ version });
+  state.fixture.plan.versions = [version, { id: id(72), status: 'published', versionNo: 2 }];
+  const { coverageDigest: _coverageDigest, ...preview } = publication;
+  const validations = state.validations.length;
+  for (const input of [{ ...preview, action: 'preview' }, publication]) {
+    const response = await publicering(request(input));
+    assert.equal(response.status, 409);
+    assert.deepEqual((await response.json()).details, { reason: 'schema_publication_tjanst_not_published', tjanstVersionNo: 3 });
+  }
+  assert.equal(state.publication, undefined);
+  assert.equal(state.validations.length, validations, 'spärren stoppar före en ny motorprövning');
+
+  state.sourceChanged = true;
+  const changedDraft = await publicering(request({ ...preview, action: 'preview' }));
+  assert.equal(changedDraft.status, 409);
+  assert.deepEqual((await changedDraft.json()).details, { reason: 'schema_publication_draft_changed' });
+
+  state.sourceChanged = false;
+  state.fixture.plan.version = { ...version, status: 'published' };
+  const stale = await publicering(request({ ...preview, action: 'preview' }));
+  assert.equal(stale.status, 409);
+  assert.deepEqual((await stale.json()).details, { reason: 'schema_publication_draft_changed' });
+  assert.equal(state.publication, undefined);
+  assert.equal(state.validations.length, validations);
 });
 
 test('publicering rullas tillbaka vid auditfel och stoppas om källan ändras under daterad kontroll', async () => {

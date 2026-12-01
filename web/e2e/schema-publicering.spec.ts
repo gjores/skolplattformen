@@ -26,6 +26,7 @@ async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = tru
     previews: 0,
     commands: [] as Command[],
     publications: [] as SchemaPublication[],
+    tjanstDraftVersion: null as number | null,
     nextError: null as 'stale' | 'bad_receipt' | 'forbidden' | null,
   };
   const receipts = new Map<string, SchemaPublication>();
@@ -54,6 +55,8 @@ async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = tru
     }
     if (input.action === 'preview') {
       server.previews++;
+      if (server.tjanstDraftVersion) return route.fulfill({ headers, status: 409, json: { code: 'conflict',
+        details: { reason: 'schema_publication_tjanst_not_published', tjanstVersionNo: server.tjanstDraftVersion } } });
       return route.fulfill({ headers, json: { publication: null, coverage } });
     }
     expect(input.coverageDigest).toBe(coverage.digest);
@@ -173,5 +176,26 @@ test('Granskaren utan publiceringsmandat kan läsa publiceringsstatus', async ({
   await expect(panel(page)).toContainText('Inget schema har publicerats');
   await expect(publishButton(page)).toHaveCount(0);
   expect(server.statusReads).toBe(1);
+  expect(server.commands).toHaveLength(0);
+});
+
+test('Publicering visar vilken tjänstefördelning som behöver fastställas', async ({ page, schemaDraftServer }) => {
+  const server = await setup(page, schemaDraftServer);
+  server.tjanstDraftVersion = 3;
+  await calculate(page);
+  const draft = schemaDraftServer.drafts.get(draftKey)!;
+  await publishButton(page).click();
+  await expect(panel(page).getByRole('alert')).toContainText('tjänstefördelning version 3');
+  await expect(panel(page).getByRole('alert')).toContainText('fastställas och publiceras av rektor');
+  await expect(publishButton(page)).toBeDisabled();
+
+  const teaching = panel(page).getByRole('link', { name: 'Öppna tjänstefördelningen' });
+  await expect(teaching).toHaveAttribute('href', `/?vy=tjanst&planeringsskola=${scope.unitId}&planeringslasar=2026&tjpanel=publicering`);
+  await expect(teaching).toHaveAttribute('target', '_blank');
+  const read = page.waitForResponse(response => response.url().endsWith('/api/schema/utkast/las'));
+  await panel(page).getByRole('button', { name: 'Läs schemautkastet igen' }).click();
+  expect((await read).ok()).toBe(true);
+  await expect(publishButton(page)).toBeEnabled();
+  expect(schemaDraftServer.drafts.get(draftKey)).toEqual(draft);
   expect(server.commands).toHaveLength(0);
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { parseSchemaPublicationReply, type SchemaPublication, type SchemaPublicationCoverage, type SchemaPublicationRequest, type SchemaPublicationScope } from '@/lib/schema-publication-contract.ts';
 import { api, ApiError } from '@/lib/server-client.ts';
 import { useRequestConfirm } from '@/lib/unsaved-changes.tsx';
@@ -10,6 +10,7 @@ import MfaStepUpNotice from '../mfa-step-up';
 type Saved = { draftId: string; revision: number; contentHash: string };
 type Command = Extract<SchemaPublicationRequest, { action: 'publish' }>;
 type Preview = Extract<SchemaPublicationRequest, { action: 'preview' }>;
+type PublicationError = { message: string; openTeaching?: boolean };
 const periodLabels = { lasar: 'hela läsåret', ht: 'höstterminen', vt: 'vårterminen' };
 const gapLabels = { no_published_lesson: 'Saknar publicerat ämnespass', ambiguous_attempt: 'Studiestarten behöver kontrolleras',
   unsupported_level: 'Aktiviteten behöver kontrolleras i schemat' };
@@ -52,8 +53,9 @@ function Coverage({ report }: { report: SchemaPublicationCoverage }) {
   </div>;
 }
 
-export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessionLost }: {
-  scope: SchemaPublicationScope; saved: Saved | null; canPublish: boolean; disabled: boolean; onSessionLost: () => void;
+export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDraft, onSessionLost }: {
+  scope: SchemaPublicationScope; saved: Saved | null; canPublish: boolean; disabled: boolean;
+  onReadDraft: () => void; onSessionLost: () => void;
 }) {
   const heading = useId();
   const confirm = useRequestConfirm();
@@ -63,7 +65,7 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
   const [loaded, setLoaded] = useState(false);
   const [busyAction, setBusyAction] = useState<SchemaPublicationRequest['action'] | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PublicationError | null>(null);
   const [mfa, setMfa] = useState(false);
   const [pending, setPending] = useState<Command | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -104,20 +106,26 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
         setReview(null);
         setLoaded(false);
         setMfa(caught.code === 'mfa_required');
-        setError(caught.code === 'mfa_required' ? null : 'Ditt aktuella uppdrag tillåter inte den här publiceringen.');
+        setError(caught.code === 'mfa_required' ? null : { message: 'Ditt aktuella uppdrag tillåter inte den här publiceringen.' });
       } else if (input.action === 'status') {
-        setError('Publiceringsläget kunde inte läsas. Försök igen.');
+        setError({ message: 'Publiceringsläget kunde inte läsas. Försök igen.' });
       } else if (caught instanceof ApiError && caught.status === 409) {
         setPending(null);
         setReview(null);
-        setError(conflictMessages[caught.reason ?? '']
-          ?? 'Schemat eller publiceringen har ändrats. Läs aktuellt läge och välj den sparade version du vill publicera.');
+        if (caught.reason === 'schema_publication_tjanst_not_published') {
+          setError({ openTeaching: true, message: caught.tjanstVersionNo
+            ? `Schemat bygger på tjänstefördelning version ${caught.tjanstVersionNo}. Den behöver fastställas och publiceras av rektor innan schemat kan publiceras.`
+            : 'Schemautkastet behöver en fastställd och publicerad tjänstefördelning.' });
+        } else {
+          setError({ message: conflictMessages[caught.reason ?? '']
+            ?? 'Schemat eller publiceringen har ändrats. Läs aktuellt läge och välj den sparade version du vill publicera.' });
+        }
       } else if (caught instanceof ApiError && caught.hasExplicitCode && caught.status >= 400 && caught.status < 500) {
         setPending(null);
-        setError('Publiceringen kunde inte godtas. Läs aktuellt läge och kontrollera det sparade utkastet.');
+        setError({ message: 'Publiceringen kunde inte godtas. Läs aktuellt läge och kontrollera det sparade utkastet.' });
       } else {
-        setError(input.action === 'preview' ? 'Studiestarter kunde inte kontrolleras. Försök igen.'
-          : 'Svaret från publiceringen kunde inte bekräftas. Kontrollera samma begäran.');
+        setError({ message: input.action === 'preview' ? 'Studiestarter kunde inte kontrolleras. Försök igen.'
+          : 'Svaret från publiceringen kunde inte bekräftas. Kontrollera samma begäran.' });
       }
     } finally {
       if (request.current === controller) {
@@ -172,10 +180,24 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onSessio
         : publication ? <><span className="status-badge success">Senaste publiceringen</span> Version {publication.revision} · {periodLabels[publication.period]}</>
           : loaded ? 'Inget schema har publicerats för den här perioden.' : null}
     </output>
-    {error && <p role="alert" className="validation-warning">{error}</p>}
+    {error && <div className="validation-warning grid gap-2">
+      <p role="alert">{error.message}</p>
+      {error.openTeaching && <>
+        <p>Läs utkastet igen när tjänstefördelningen har publicerats och kontrollera schemat mot det aktuella underlaget.</p>
+        <div className="flex flex-wrap gap-2">
+          <a className={buttonVariants({ variant: 'outline' })} target="_blank" rel="noopener"
+            href={`/?${new URLSearchParams({ vy: 'tjanst', planeringsskola: scope.unitId, planeringslasar: String(scope.schoolYear), tjpanel: 'publicering' })}`}>
+            Öppna tjänstefördelningen
+          </a>
+          <Button type="button" variant="outline" disabled={!saved || disabled || busy} onClick={() => { setError(null); onReadDraft(); }}>
+            Läs schemautkastet igen
+          </Button>
+        </div>
+      </>}
+    </div>}
     {mfa && <MfaStepUpNotice returnTo="/?vy=schema" message="Verifiera med engångskod för att läsa eller publicera skolans schema." />}
     {!busy && !mfa && pending && <Button variant="outline" className="w-fit" onClick={() => void send(pending)}>Kontrollera publiceringen</Button>}
-    {!busy && !mfa && !pending && error && <div className="flex flex-wrap gap-2">
+    {!busy && !mfa && !pending && error && !error.openTeaching && <div className="flex flex-wrap gap-2">
       {canPublish && saved && !publishedThisDraft && <Button variant="outline" disabled={disabled} onClick={preview}>Granska studiestarter igen</Button>}
       <Button variant="outline" onClick={() => void send({ action: 'status', ...scope })}>Läs publiceringen igen</Button>
     </div>}
