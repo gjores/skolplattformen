@@ -30,7 +30,7 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: 4c56a7f3f48a9c9d8633bb316b05c25a73ca09c0
+schema_runtime_revision: 437ce2c249a3c00b498b13344eecae7c11d915b9
 schema_candidate_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
 schema_candidate_status: swedish_groups_app_and_migration_verified_with_synthetic_planning
 schema_motor_contract_version: 5
@@ -40,6 +40,8 @@ schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
 user_trial_status: swedish_groups_installed_awaiting_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-01 – Behåll schemat efter tjänstepublicering på 3012.** Granska kan kontrollera ett sparat schema efter att samma tjänstefördelning publicerats med oförändrat innehåll. Isolerat rektorsprov sparade en ny revision med bevarade tider, salar, lås och datumändringar. En kontroll av det befintliga helårsutkastet i version 52 passerade. [Resultat](phases/05.2-schemamodul/05.2-SM-OMRAKNING-SUMMARY.md#behåll-schemat-när-tjänstefördelningen-publiceras)
 
 **2026-12-01 – Publiceringsbesked för tjänstefördelning på 3012.** Granska namnger den opublicerade tjänstefördelning som ligger till grund för schemat och öppnar rätt publiceringspanel. Inloggat prov med syntetiskt underlag verifierade länken och omläsningen. Installationen bevarade version 52 och schemamotorn. [Verifiering av publiceringsbeskedet](phases/05.3-klassorganisation/05.3-SP-13-SUMMARY.md#besked-om-opublicerad-tjänstefördelning)
 
@@ -855,7 +857,6 @@ Fullständiga beslut finns i PROJECT.md.
 
 ## Pending Todos
 
-- **2026-12-01** [Behåll schemat när tjänstefördelningen publiceras med samma innehåll](todos/pending/2026-12-01-bevara-schema-nar-tjanstefordelning-publiceras.md). Kontrollera och knyt om det sparade utkastet med tider, salar, lås och datumändringar kvar. Planeras i fas 05.2.
 - 2026-11-20: [Inspiration för bottennavigationen i lärar- och elevapparna](todos/pending/2026-11-20-bottennavigation-for-larar-och-elevapparna.md). Ta fram bildreferensen när apparnas navigation utformas.
 - 2026-11-20: [Superadmin förvaltar data från Skolverket](todos/pending/2026-11-20-superadmin-forvalta-skolverkets-data.md). Återkommande källkontroll, granskning av uppdateringar och besked till berörda skolor. Berör bland annat provkatalogen i fas 05.2, läroplansdata och Skolenhetsregistret.
 - 2026-11-19: [Versionshistorik och återställning för schemautkast](todos/pending/2026-11-19-versionshistorik-for-schemautkast.md). Användaren vill kunna välja en tidigare sparad revision från schemats sparbesked. Planeras i fas 05.2.

@@ -2,7 +2,7 @@
 created: 2026-12-01
 title: Behåll schemat när tjänstefördelningen publiceras med samma innehåll
 area: schema
-status: pending
+status: done
 phase: "05.2"
 requirements: [SCHEMA-01, SCHEMA-07, SCHEMA-08]
 ---
@@ -22,3 +22,7 @@ På 3012 blev det sparade helårsutkastet i version 52 inaktuellt efter att tjä
 Återskapa fallet med ett syntetiskt helårsutkast, provbokningar och datumändringar. Kontrollera som rektor att en ren statusändring kan hanteras utan omräkning, att alla placeringar och ändringar följer med och att den tidigare revisionen kan läsas. Prova även ändrad lärartilldelning, verklig salskrock på ett datum, samtidiga ändringar och åtkomst från en annan skola.
 
 [Närliggande publiceringsflöde och verifiering](../../phases/05.3-klassorganisation/05.3-SP-13-SUMMARY.md#besked-om-opublicerad-tjänstefördelning) · [SS 12000-mappning för schemat](../../phases/05.2-schemamodul/05.2-VB-SS12000.md)
+
+## Genomfört 2026-12-01
+
+Flödet är installerat på 3012 och verifierat med skrivning i en isolerad skyddad miljö. [Resultat och installation](../../phases/05.2-schemamodul/05.2-SM-OMRAKNING-SUMMARY.md#behåll-schemat-när-tjänstefördelningen-publiceras)
