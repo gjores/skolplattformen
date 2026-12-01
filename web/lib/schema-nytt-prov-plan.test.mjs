@@ -4,6 +4,7 @@ import test from 'node:test';
 import { SCHEMA_CONTRACT_VERSION } from './schema-contract.ts';
 import { datumFixture, datumId as id } from './schema-datum-fixture.mjs';
 import { schemaDatumOriginal, schemaDatumTillfallen, schemaDatumTidsandringar } from './schema-datum.ts';
+import { parseSchemaNyttProvHinder } from './schema-nytt-prov.ts';
 import { buildSchemaUnderlag, schemaForslag } from './schema-underlag.ts';
 
 registerHooks({ load(url, context, next) {
@@ -16,7 +17,7 @@ registerHooks({ load(url, context, next) {
   if (url === server('authz.ts')) source = 'export class AuditUnavailable extends Error {}; export const protectedRoute = () => { throw new Error("Ingen testrutt."); }; export const requireSameOrigin = () => {};';
   return source ? { format: 'module', source, shortCircuit: true } : next(url, context);
 } });
-const { nyttSchemaProvKomplett, planeraNyttSchemaProv, provForPeriod } = await import('./server/schema-nytt-prov-plan.ts');
+const { nyttSchemaProvGrundschema, nyttSchemaProvKomplett, planeraNyttSchemaProv, provForPeriod } = await import('./server/schema-nytt-prov-plan.ts');
 
 const dag = '2026-11-02';
 const godkant = { violations: [], metrics: { studentGapMin: 0, teacherGapMin: 0 } };
@@ -83,6 +84,10 @@ test('för liten sal eller fel i slutkontrollen skriver inga resursval i försla
   const ingaSalar = await planeraNyttSchemaProv(liten.source, liten.input, liten.register, { tidigasteErsattning: dag, validate: async () => godkant });
   assert.equal(nyttSchemaProvKomplett(ingaSalar), false);
   assert.deepEqual(ingaSalar.result.bokningar[0].problem, ['sal_saknas']);
+  const salfel = ingaSalar.datumkonflikter.find(fel => fel.kod === 'sal_saknas');
+  assert.deepEqual(salfel.bokningIds, [liten.bokning.id]);
+  assert.deepEqual(salfel.pass[0], { id: 'prov-' + liten.bokning.id, titel: liten.bokning.namn, deltagarnamn: 'Provklass 1',
+    datum: liten.bokning.datum, startMin: liten.bokning.startMin, slutMin: liten.bokning.slutMin, originalDatum: null, tillfallesId: null });
   assert.deepEqual(ingaSalar.bokningar, liten.register.document.bokningar);
 
   const underlag = testUnderlag();
@@ -92,7 +97,62 @@ test('för liten sal eller fel i slutkontrollen skriver inga resursval i försla
   assert.equal(slutFel.result.bokningar[0].sal.id, 'sal-1');
   assert.equal(nyttSchemaProvKomplett(slutFel), false);
   assert.equal(slutFel.dateIssues, 1);
+  assert.deepEqual(slutFel.datumkonflikter, [{ datum: dag, kod: 'room_clash',
+    meddelande: 'Syntetiskt fel vid slutkontroll.', bokningIds: [], pass: [] }]);
   assert.deepEqual(slutFel.bokningar, underlag.register.document.bokningar);
+});
+
+test('slutkontrollen behåller det flyttade tillfällets datum och tid och samma grundschema i felbeskedet', async () => {
+  const { source, input, f, underlag, register } = testUnderlag();
+  source.datedBasis.classMemberships[0].endsOn = null;
+  source.datedBasis.classMemberships.splice(1);
+  const mal = '2026-11-03';
+  let malsokning = false;
+  const fel = await planeraNyttSchemaProv(source, input, register, { tidigasteErsattning: dag, validate: async (problem, placements) => {
+    const matematik = problem.lessons.find(l => l.teachers.some(teacher => underlag.teacherRefs[teacher] === id(20)));
+    if (problem.id === `datum-${dag}` && matematik && placements.some(p => p.lesson === matematik.id && p.startMin >= 540)) {
+      return { ...godkant, violations: [{ code: 'room_clash', message: 'Prova en senare dag.', lessons: [matematik.id], resources: [] }] };
+    }
+    if (problem.id === `datum-${mal}` && matematik && malsokning) {
+      return { ...godkant, violations: [{ code: 'room_clash', message: `${matematik.id} krockar i salen.`, lessons: [matematik.id], resources: [] }] };
+    }
+    if (problem.id === `datum-${mal}`) malsokning = true;
+    return godkant;
+  } });
+  const [flytt] = fel.result.ersattningar;
+  const [konflikt] = fel.datumkonflikter;
+  assert.ok(flytt);
+  assert.equal(flytt.date, mal);
+  assert.equal(konflikt.datum, mal);
+  assert.match(konflikt.meddelande, /Matematik/);
+  assert.deepEqual(konflikt.pass, [{ id: flytt.lesson, titel: 'Matematik', deltagarnamn: 'Provklass 1', datum: flytt.date,
+    startMin: flytt.startMin, slutMin: flytt.startMin + flytt.durationMin,
+    originalDatum: flytt.originalDate, tillfallesId: `${flytt.lesson}@${flytt.originalDate}` }]);
+  const grundschema = nyttSchemaProvGrundschema(f, underlag);
+  const grundpass = grundschema.pass.find(p => p.id === flytt.lesson);
+  const before = f.lessons.find(p => p.id === flytt.lesson);
+  assert.deepEqual(grundpass, { id: flytt.lesson, titel: 'Matematik', deltagarnamn: 'Provklass 1',
+    dag: before.day, startMin: before.startMin, slutMin: before.startMin + before.durationMin });
+  const wire = { bookings: 1, resourceIssues: 0, remainingMinutes: 0, dateIssues: fel.dateIssues, grundschema, datumkonflikter: fel.datumkonflikter };
+  assert.deepEqual(parseSchemaNyttProvHinder(wire), wire);
+  assert.ok(!JSON.stringify(wire).includes(id(80)));
+  assert.ok(!JSON.stringify(wire).includes(id(20)));
+  const malformed = structuredClone(wire);
+  malformed.datumkonflikter[0].pass[0].tillfallesId = `${flytt.lesson}@2026-02-31`;
+  assert.equal(parseSchemaNyttProvHinder(malformed)?.datumkonflikter, undefined);
+  assert.deepEqual(parseSchemaNyttProvHinder(malformed)?.grundschema, grundschema);
+});
+
+test('en provkrock med ett låst pass pekar ut provet och det oersatta undervisningstillfället', async () => {
+  const { source, input, f, register, bokning } = testUnderlag();
+  const matte = f.lessons.find(l => l.title === 'Matematik');
+  input.locks = { grundFingerprint: input.grundFingerprint, placements: [input.placements.find(p => p.lesson === matte.id)] };
+  const resultat = await planeraNyttSchemaProv(source, input, register, { tidigasteErsattning: dag, validate: async () => godkant });
+  assert.equal(nyttSchemaProvKomplett(resultat), false);
+  const konflikt = resultat.datumkonflikter.find(fel => fel.kod === 'prov_krock_med_undervisning');
+  assert.equal(konflikt.datum, bokning.datum);
+  assert.deepEqual(konflikt.bokningIds, [bokning.id]);
+  assert.ok(konflikt.pass.some(p => p.id === matte.id && p.tillfallesId === `${matte.id}@${dag}`));
 });
 
 test('nytt provschema kräver aktuell kalender och deltagarunderlag från rätt skola och läsår', async () => {

@@ -119,7 +119,7 @@ export function NationellaProv({ schoolYear, baraSparade = false, forslag, delta
           <TableHead>Underlag kontrollerat</TableHead><TableHead><span className="sr-only">Åtgärder</span></TableHead>
         </TableRow></TableHeader>
         <TableBody>{bokningar.map(b => (
-          <TableRow key={b.id}>
+          <TableRow key={b.id} id={baraSparade ? undefined : `schema-prov-bokning-${b.id}`} tabIndex={baraSparade ? undefined : -1}>
             <TableCell className="whitespace-normal">
               <p className="font-medium">{b.namn}</p>
               <p className="text-muted-foreground">{namnFor(b)} · {undervisningar.get(b.undervisning) ?? 'Undervisning saknas i underlaget'}</p>

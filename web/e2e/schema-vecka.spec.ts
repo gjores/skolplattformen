@@ -38,6 +38,32 @@ test('sparade nationella prov visas på rätt datum och ryms bredvid överlappan
   await expect(page.locator('[data-prov]')).toHaveCount(0);
 });
 
+test('granskning av provkrockar markerar exakta tillfällen och lämnar andra veckor omarkerade', async ({ page }) => {
+  await page.goto('/e2e/fixtures/schema-vecka-preview.html?prov=vecka&provhinder');
+  const review = page.getByRole('region', { name: 'Provkrockar i schemat', exact: true });
+  const days = review.getByRole('heading', { level: 4 }).locator('time');
+  await expect(days).toHaveCount(2);
+  await expect(days.nth(0)).toHaveAttribute('datetime', '2026-11-16');
+  await expect(days.nth(1)).toHaveAttribute('datetime', '2026-11-18');
+
+  await page.getByRole('button', { name: 'Gå till provkrockar' }).click();
+  await expect(review.getByRole('heading', { name: 'Provkrockar i schemat' })).toBeFocused();
+  const conflict = review.locator('[data-provkonflikt-tillfalle="pass-36@2026-11-16"]');
+  await expect(conflict).toContainText('Krock');
+  await expect(conflict).toContainText('09:00–09:45');
+  await expect(conflict).toContainText('Klass 1');
+  await expect(conflict).toHaveClass(/border-destructive/u);
+  await expect(conflict).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(review.getByRole('region', { name: '18 nov.' })).toContainText('Krock');
+  await expect(review.getByRole('region', { name: '18 nov.' }).locator('[data-provkonflikt-tillfalle]')).toHaveCount(0);
+
+  const ordinary = page.locator('[data-occurrence="pass-36@2026-11-09"]');
+  await expect(ordinary).toBeVisible();
+  await expect(ordinary.locator('..')).not.toHaveClass(/deviation|border-destructive/u);
+  await page.getByRole('button', { name: 'Öppna Delprov B' }).click();
+  await expect(page.getByText('Öppnad provbokning prov-2')).toBeVisible();
+});
+
 async function start(page: Page, proposal = forslag as unknown as SchemaForslag, period?: 'vt') {
   await page.route('**/api/schema/forslag', route => route.fulfill({ headers, json: { ...proposal, contractVersion: SCHEMA_CONTRACT_VERSION } }));
   await page.route('**/api/schema/kontroll', route => route.fulfill({ headers, json: { ...kontroll.clash, contractVersion: SCHEMA_CONTRACT_VERSION, violations: [], total: 0 } }));

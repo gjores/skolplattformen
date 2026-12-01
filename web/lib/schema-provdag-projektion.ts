@@ -1,5 +1,5 @@
 import type { NationellProvbokning } from './nationella-prov.ts';
-import { schemaDatumNyckel, schemaDatumTermTillaten, type SchemaDatumAndring } from './schema-datum.ts';
+import { schemaDatumNyckel, schemaDatumTermTillaten, type SchemaDatumAndring, type SchemaDatumTillfalle } from './schema-datum.ts';
 import { schemaDatumUnderlag, type SchemaDatumDagUnderlag } from './schema-datum-underlag.ts';
 import { provHarGemensammaElever, provKrockarMedPass } from './schema-prov-krock.ts';
 import type { SchemaProvdagPass, SchemaProvdagProjection } from './schema-provdagar.ts';
@@ -11,7 +11,7 @@ const eleverFor = (dag: SchemaDatumDagUnderlag, ref: string) => dag.pupilsByGrou
 
 /** Samma datumgiltiga elever och resurser som vid motorberäkning. Bara tillfälles- och gruppnycklar lämnar servern. */
 export function schemaProvdagProjektion({ plan, underlag, forslag, datedBasis, datedOverrides, bokningar, salar }: Kalla,
-  dates: string[]): SchemaProvdagProjection {
+  dates: string[], onKrock?: (tillfalle: SchemaDatumTillfalle, bokningIds: string[]) => void): SchemaProvdagProjection {
   const onska = new Set(dates), calendar = new Map(forslag.time.calendar?.days.map(d => [d.date, d]));
   const perDag = new Map<string, NationellProvbokning[]>();
   for (const bokning of bokningar) {
@@ -42,7 +42,10 @@ export function schemaProvdagProjektion({ plan, underlag, forslag, datedBasis, d
         const data = { startMin: o.lesson.startMin, slutMin: o.lesson.startMin + o.length, elever, salId: o.lesson.roomId,
           lararRefs: pass.teachers.map(id => underlag.teacherRefs[id]) };
         if (flyttnycklar.has(o.key)) elevgrupper.set(o.key, elever);
-        if (prov.some(p => provKrockarMedPass(data, p))) krockar.set(o.key, { lesson: o.lesson.id, originalDate: o.originalDate, date: o.date });
+        const berorda = prov.filter(p => provKrockarMedPass(data, p));
+        if (!berorda.length) continue;
+        krockar.set(o.key, { lesson: o.lesson.id, originalDate: o.originalDate, date: o.date });
+        if (visaDeltagare && onska.has(o.date)) onKrock?.(o, berorda.map(p => p.id));
       }
     }
     return { krockar, elevgrupper };

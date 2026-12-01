@@ -26,7 +26,7 @@ const examId = '52a10000-0000-4000-8000-000000000090';
 const sal = { id: 'sal-1', name: 'Provsalen' }, vakt = { ref: '52a10000-0000-4000-8000-000000000091', name: 'Provlärare Ada' };
 const granskning = (page: Page) => page.getByRole('region', { name: 'Granska nytt schemaförslag', exact: true });
 
-async function setup(page: Page, server: SchemaDraftTestServer) {
+async function setup(page: Page, server: SchemaDraftTestServer, medKrock = false) {
   const { draft } = await schemaTestDraft(parseSchemaDraftSave({ ...scope, commandId: crypto.randomUUID(), draftId: null, expectedRevision: 0,
     name: 'Sparat schema', basisVillkor: base.villkor, workingVillkor: base.villkor, grundFingerprint: base.grundFingerprint,
     placements: [placements.find(p => p.lesson === lessonId)!], locks: [], intentional: [], datedOverrides: [], activityTypes: [] }), base);
@@ -59,6 +59,13 @@ async function setup(page: Page, server: SchemaDraftTestServer) {
     const request = route.request().postDataJSON();
     expect(request).toMatchObject({ planeraProv: true, unitId: scope.unitId, schoolYear: scope.schoolYear, period: scope.period });
     calculations++;
+    if (medKrock) return route.fulfill({ status: 409, headers, json: { code: 'conflict', details: {
+      reason: 'schema_nytt_prov_unresolved', bookings: 1, resourceIssues: 0, remainingMinutes: 0, dateIssues: 1,
+      grundschema: { antalPass: 1, placerade: 1, pass: [{ id: lessonId, titel: exemplar.title, deltagarnamn: klass.name, dag: 4, startMin: 540, slutMin: 615 }] },
+      datumkonflikter: [{ datum: targetDate, kod: 'class_clash', meddelande: 'Klassen har två samtidiga pass.', bokningIds: [],
+        pass: [{ id: lessonId, titel: exemplar.title, deltagarnamn: klass.name, datum: targetDate, originalDatum: originalDate,
+          tillfallesId: `${lessonId}@${originalDate}`, startMin: 900, slutMin: 975 }] }],
+    } } });
     return route.fulfill({ headers, json: { ...base, villkor: request.villkor, provplanering: { ...plan, draftId: draft.id, expectedRevision: draft.revision,
       bookings: 1, moveCount: 1, replacedMinutes: durationMin, undervisning: [{ ref: 'undervisning:synthetic:pass-55', title: kursrad,
         bortfallMin: durationMin, ersattMin: durationMin, kvarMin: 0 }], bevaradeDatum: [] } } });
@@ -87,9 +94,9 @@ async function setup(page: Page, server: SchemaDraftTestServer) {
   await page.getByRole('navigation', { name: 'Arbetsytor', exact: true }).getByRole('button', { name: 'Granska', exact: true }).click();
   await page.getByRole('button', { name: 'Räkna om schemat', exact: true }).click();
   const panel = granskning(page);
-  await expect(panel).toContainText('1 nationella prov ingår. 75 minuter undervisning');
+  if (!medKrock) await expect(panel).toContainText('1 nationella prov ingår. 75 minuter undervisning');
   expect(calculations).toBe(1);
-  return { draft, panel, bokning, combinedSaves, separateExamSaves, provrevision: () => revision, slappSparande };
+  return { draft, panel, bokning, combinedSaves, separateExamSaves, provrevision: () => revision, antalBerakningar: () => calculations, slappSparande };
 }
 
 test('Granska ersätter hela undervisningstillfället när schema och prov sparas tillsammans', async ({ page, schemaDraftServer: server }) => {
@@ -134,4 +141,22 @@ test('Granska kan avvisa provomräkningen utan att skriva någon av planerna', a
   expect(server.saves).toHaveLength(0);
   expect(state.provrevision()).toBe(1);
   expect(server.drafts.get(key)).toEqual(state.draft);
+});
+
+test('Det berörda tillfället visas rött i det stoppade schemaförslaget', async ({ page, schemaDraftServer: server }) => {
+  const state = await setup(page, server, true);
+  await expect(page.getByRole('heading', { name: 'Provplaneringen behöver ses över', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Visa krockarna i förslaget', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Förhandsgranskning av schemaförslaget', exact: true });
+  const row = dialog.locator(`[data-provkonflikt-tillfalle="${lessonId}@${originalDate}"]`);
+  await expect(row).toHaveClass(/border-destructive/u);
+  await expect(row).toContainText('Krock');
+  await expect(row).toContainText('15:00–16:15');
+  await expect(dialog.getByText('Klassen har två samtidiga pass.')).toBeVisible();
+  await dialog.getByText('Visa grundschemat', { exact: true }).click();
+  await expect(dialog.getByRole('table', { name: 'Undervisningspass i grundschemat' }).getByText('09:00–10:15')).toBeVisible();
+  expect(state.antalBerakningar()).toBe(1);
+  expect(server.drafts.get(key)).toEqual(state.draft);
+  expect(state.combinedSaves).toHaveLength(0);
+  expect(state.separateExamSaves).toHaveLength(0);
 });

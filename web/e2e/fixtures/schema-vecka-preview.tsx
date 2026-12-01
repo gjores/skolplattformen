@@ -1,8 +1,10 @@
 // Veckorutnätet med syntetiska lager (05.2-SM-YTA): fält, nedtoning och band ritas från fixturen, inte från villkor.
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Provkonflikter } from '../../app/schema/provkonflikter';
 import { Vecka, Teckenforklaring, type SchemaVeckoprov } from '../../app/schema/vecka';
 import type { SchemaForslag } from '../../lib/schema-contract';
+import type { SchemaNyttProvDatumkonflikt } from '../../lib/schema-nytt-prov';
 import type { SchemaBand, SchemaDimmed, SchemaOverlay } from '../../lib/schema-utkast';
 import type { SchemaVeckaVal } from '../../lib/schema-vecka';
 import data from '../schema-fixture';
@@ -28,12 +30,26 @@ const prov: SchemaVeckoprov[] = [
   { id: 'prov-1', namn: 'Delprov A', datum: '2026-11-09', startMin: 450, slutMin: 540, detail: 'Klass 1 · Ateljén' },
   { id: 'prov-2', namn: 'Delprov B', datum: '2026-11-16', startMin: 420, slutMin: 600 },
 ];
+const provkonflikt: SchemaNyttProvDatumkonflikt[] = [
+  { datum: '2026-11-18', kod: 'room_clash', meddelande: 'Provsalen är upptagen i det nya förslaget.', bokningIds: [], pass: [] },
+  { datum: '2026-11-16', kod: 'room_clash', meddelande: 'Provsal A är dubbelbokad.', bokningIds: ['prov-2'],
+    pass: [{ id: 'pass-36', titel: lessons.find(l => l.id === 'pass-36')!.title, deltagarnamn: 'Klass 1',
+      datum: '2026-11-16', startMin: 540, slutMin: 585, originalDatum: '2026-11-16', tillfallesId: 'pass-36@2026-11-16' }] },
+];
 function Preview() {
   const query = new URLSearchParams(location.search), mode = query.get('prov');
+  const conflictHeading = useRef<HTMLHeadingElement>(null);
+  const [booking, setBooking] = useState('');
+  const review = query.has('provhinder');
   const shown = query.get('lager') !== 'nej' ? { overlays, bands, dimmed } : {};
   const visning: SchemaVeckaVal | undefined = mode === 'vecka' || mode === 'intervall' || mode === 'grundschema'
     ? { mode, monday: '2026-11-09', from: '2026-11-09', to: '2026-11-09' } : undefined;
   return <section className="valplan-workspace schema-workspace">
+    {review && <div>
+      <button type="button" onClick={() => conflictHeading.current?.focus()}>Gå till provkrockar</button>
+      <Provkonflikter conflicts={provkonflikt} headingRef={conflictHeading} bookingNames={new Map(prov.map(p => [p.id, p.namn]))} onOpenBooking={setBooking}/>
+      {booking && <output>Öppnad provbokning {booking}</output>}
+    </div>}
     <Vecka days={forslag.days} lessons={lessons} picked="pass-34" drop={null} flagged={flagged} disabled={false} length={l => l.durationMin} detail={() => 'Provlärare'} onGrab={noop} onPick={noop}
       kalender={forslag.time.calendar} visning={visning} prov={visning ? prov : undefined} {...shown}/>
     <Teckenforklaring lessons={lessons} picked="pass-34" flagged={flagged} {...shown}/>

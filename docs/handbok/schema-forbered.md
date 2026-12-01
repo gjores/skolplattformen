@@ -246,6 +246,8 @@ Provrutan visar tid och deltagare på bokningsdatumet i **Vecka** eller **Datumi
 
 När rektor väljer **Räkna om schemat** eller **Ta fram schemaförslag** ingår periodens bokade nationella prov. Motorn prövar i första hand lediga och lämpliga salar och provvakter från undervisningen som ställs in. Manuella provval gäller. I **Granska** ser du ersatt undervisningstid per undervisning. Välj **Använd förslaget** för att spara placeringarna, ersättningstillfällena och provresurserna tillsammans.
 
+Om en krock stoppar beräkningen väljer du **Visa krockarna i förslaget**. Berörda pass visas i rött med datum och orsak. Samma uppföljning finns under **Förbered → Underlag** medan resultatet är aktuellt. Om kontrollen gäller hela datumet visas orsaken vid det datumet. Välj **Öppna provbokningen** när en viss bokning är kopplad till krockraden. Det sparade utkastet ligger kvar när beräkningen stannar.
+
 Välj **Öppna provförslag** i listan eller vid provveckan om du vill pröva proven med det befintliga veckoschemat.
 
 ### Granska provförslaget

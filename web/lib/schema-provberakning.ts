@@ -26,6 +26,7 @@ export type SchemaProvBerakningIndata = {
   tidigasteErsattning?: string;
   validate: (problem: SchemaProblem, placements: SchemaPlacement[]) => Promise<SchemaCheck>;
   onLastVaktHinder?: (bokningId: string, hinder: SchemaLastVaktHinder) => void;
+  onKvarvarandeKrock?: (tillfalle: SchemaDatumTillfalle, bokningIds: string[], kod: 'aktivitet_krock' | 'prov_krock_med_undervisning') => void;
 };
 type Bokning = Pick<NationellProvbokning, 'id' | 'namn' | 'datum' | 'startMin' | 'slutMin'> & {
   deltagare: number; deltagarnamn: string; sal: Pick<SchemaSal, 'id' | 'name'> | null; vakter: Vakt[]; problem: SchemaProvResursproblem[];
@@ -39,7 +40,7 @@ export type SchemaProvBerakningResultat = {
 type MotorPass = SchemaProblem['lessons'][number];
 type DatumPass = { pass: MotorPass; tillfalle: SchemaDatumTillfalle; elever: ReadonlySet<string> };
 type Prov = { bokning: NationellProvbokning; status: Bokning; elever: ReadonlySet<string>; dag?: SchemaDatumDagUnderlag };
-type Bortfall = DatumPass & { ref: string; flyttbar: boolean };
+type Bortfall = DatumPass & { ref: string; flyttbar: boolean; bokningIds: string[] };
 type Provsal = SchemaSal & { platser: number };
 type Resursurval<T> = { status: Bokning; alternativ: { resurs: T; prioritet: number }[] };
 type Ersattningssokning = { pass: Bortfall; dagar: SchemaDatedDay[]; salar: (string | null)[]; datumIndex: number; provadeStarter: Set<number>; klar: boolean };
@@ -133,7 +134,7 @@ function fordelaProvresurser<T>(urval: Resursurval<T>[], resursId: (resurs: T) =
 
 /** Bokningens tid ligger fast. Förhandsgranskningen räknar provtiden separat och sparar inga ändringar. */
 export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis, datedOverrides, bokningar, salar, vakter, lastaPass = [], tidigasteErsattning,
-  validate, onLastVaktHinder }: SchemaProvBerakningIndata): Promise<SchemaProvBerakningResultat> {
+  validate, onLastVaktHinder, onKvarvarandeKrock }: SchemaProvBerakningIndata): Promise<SchemaProvBerakningResultat> {
   if (!bokningar.length) return { bokningar: [], bortfall: [], ersattningar: [] };
   const kalender = forslag.time.calendar;
   if (!kalender) throw new SchemaDatumError('schema_datum_calendar_missing');
@@ -197,13 +198,14 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
       { ...status, elever: tentamen.elever, salId: salnummer.get(bokning.salId ?? '') ?? null, vakter: bokning.vakter })) continue;
       if (tillfalle.lesson.egenAktivitet) {
         if (!status.problem.includes('aktivitet_krock')) status.problem.push('aktivitet_krock');
+        onKvarvarandeKrock?.(tillfalle, [bokning.id], 'aktivitet_krock');
         continue;
       }
       const flyttbar = !overrideNycklar.has(tillfalle.key) && !fastPass.has(tillfalle.lesson.id);
       if (!flyttbar && !status.problem.includes('last_pass_krock')) status.problem.push('last_pass_krock');
       const ref = refs.get(tillfalle.lesson.id);
       if (!ref) throw new SchemaDatumError('schema_datum_source_unknown');
-      bortfall.set(tillfalle.key, { ...pass, ref, flyttbar });
+      bortfall.set(tillfalle.key, { ...pass, ref, flyttbar, bokningIds: [...bortfall.get(tillfalle.key)?.bokningIds ?? [], bokning.id] });
     }
   }
 
@@ -375,13 +377,16 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
     }
   }
   const undervisning = new Map<string, SchemaProvBerakningResultat['bortfall'][number]>();
-  for (const { ref, tillfalle } of bortfall.values()) {
+  for (const { ref, tillfalle, bokningIds } of bortfall.values()) {
     const kalla = undervisningar.get(ref);
     const title = [kalla?.title ?? tillfalle.lesson.title, kalla?.classes.join(', ')].filter(Boolean).join(' · ').slice(0, 2000);
     const rad = undervisning.get(ref) ?? { ref, title, bortfallMin: 0, ersattMin: 0, kvarMin: 0 };
     rad.bortfallMin += tillfalle.length;
     if (ersatt.has(tillfalle.key)) rad.ersattMin += tillfalle.length;
-    else rad.kvarMin += tillfalle.length;
+    else {
+      rad.kvarMin += tillfalle.length;
+      onKvarvarandeKrock?.(tillfalle, bokningIds, 'prov_krock_med_undervisning');
+    }
     undervisning.set(ref, rad);
   }
   return { bokningar: prov.map(p => p.status), bortfall: [...undervisning.values()], ersattningar };

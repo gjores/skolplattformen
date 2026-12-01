@@ -73,9 +73,11 @@ import { NationellaProv } from './schema/nationella-prov.tsx';
 import { parseSchemaProvdagarSvar, type SchemaProvdagarRequest, type SchemaProvdagarSvar } from '@/lib/schema-provdagar.ts';
 import { provTidOverlappar } from '@/lib/schema-prov-krock.ts';
 import { Provforslag } from './schema/provforslag.tsx';
+import { Provhinder } from './schema/provhinder.tsx';
+import { Provkonflikter } from './schema/provkonflikter.tsx';
 import { Berakningslage, type Motorlage } from './schema/berakning.tsx';
 import { parseSchemaProvApplyReply, schemaProvResultHash, type SchemaProvApplyRequest, type SchemaProvforslagSvar } from '@/lib/schema-provforslag.ts';
-import { parseSchemaNyttProvForslag, parseSchemaNyttProvSaveReply, type SchemaNyttProvPlanering, type SchemaNyttProvSave } from '@/lib/schema-nytt-prov.ts';
+import { parseSchemaNyttProvForslag, parseSchemaNyttProvSaveReply, type SchemaNyttProvHinder, type SchemaNyttProvPlanering, type SchemaNyttProvSave } from '@/lib/schema-nytt-prov.ts';
 import { andradeGrundvillkor } from '@/lib/schema-andrade-villkor.ts';
 import type { NyAktivitetsTid } from './schema/aktivitet-form.tsx';
 import { Villkorstabell, villkorstabellMal, type VillkorstabellMal } from './schema/villkorstabell.tsx';
@@ -282,6 +284,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const placementReturn = useRef<HTMLElement | null>(null), previousPlacement = useRef<PlaceringSokning | null>(null);
   // Tidsvillkor som servern ändå svarade 409 för (de ändrar vilka pass som finns), och villkor vars prövning misslyckades: prövas inte igen av sig själva.
   const [kraverNytt, setKraverNytt] = useState<string | null>(null), [misslyckat, setMisslyckat] = useState<string | null>(null);
+  const [provhinder, setProvhinder] = useState<{ nyckel: string; provrevision: number | null; request: SchemaForslagRequest; solveTimeMs: SchemaSolveTimeMs; hinder: SchemaNyttProvHinder } | null>(null);
+  const provhinderRubrik = useRef<HTMLHeadingElement>(null);
   // Villkoren som kontroll, möjliga starttider och Följ passet prövar (05.2-SM-VILLKOR-DIREKT): nuvarande villkor när grunden är förslagets och villkoren
   // går att använda, annars förslagets. Ett ändrat tidsvillkor prövas alltså direkt; en ändrad grund kräver ett nytt förslag.
   const villkorKey = villkorNyckel(villkor), forslagetsKey = base ? villkorNyckel(base.villkor) : villkorKey;
@@ -338,7 +342,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       dispatchLocal({ type: 'hydrate', state: { ...restored, intentional: draft?.intentional ?? [] } });
       setKontroll(draft?.base && draft.control ? { svar: draft.control, villkor: villkorNyckel(draft.basisVillkor!) } : null);
       setChosen(''); setFolj(null); setFore(null); setSokning(null); setFortsatt(null); setNyttForslag(null); setGranskatPass(null); setError(null); setMoveError(null); setMoved('');
-      setKraverNytt(null); setMisslyckat(null);
+      setKraverNytt(null); setMisslyckat(null); setProvhinder(null);
     },
   });
   const sparstatus = fonster ? remoteSave : spara.state;
@@ -634,7 +638,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     let request = berakningsInput(releaseLocks);
     const key = JSON.stringify(request);
     const continuing = continueAnyway && fore?.key === JSON.stringify(berakningsInput());
-    setNyttForslag(null); setFortsatt(null);
+    setNyttForslag(null); setFortsatt(null); setProvhinder(null);
     let granskningsklar = false;
     const controller = new AbortController(); running.current = controller; setBusy(true); setBerakningssteg('forbereder'); setError(null); setMotor({ typ: 'nytt', sedan: null });
     try {
@@ -717,6 +721,11 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     } catch (caught) {
       if (controller.signal.aborted || caught instanceof DOMException && caught.name === 'AbortError') return;
       if (caught instanceof ApiError && caught.status === 401) { onSessionLost(); return; }
+      if (caught instanceof ApiError && caught.reason === 'schema_nytt_prov_unresolved' && caught.schemaNyttProv) {
+        setProvhinder({ nyckel: key, provrevision: nationellaProv.revision, request, solveTimeMs, hinder: caught.schemaNyttProv });
+        requestAnimationFrame(() => provhinderRubrik.current?.focus());
+        return;
+      }
       setError(message(caught));
     } finally {
       if (!granskningsklar) spara.pause(false);
@@ -1900,6 +1909,17 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const recoveryLocks = (grundAndrad || byterGrund) && aktivaLas.length > 0;
   const recoveryKey = JSON.stringify(berakningsInput());
   const diagnosAktuell = fore?.key === recoveryKey ? fore : null;
+  const aktuelltProvhinder = provhinder?.nyckel === recoveryKey && provhinder.provrevision === nationellaProv.revision ? provhinder : null;
+  function visaProvunderlag(omrade: 'underlag' | 'aktiviteter', bokning?: string) {
+    valjYta('forbered');
+    requestAnimationFrame(() => {
+      const sektion = document.getElementById(forberedAnkare(omrade));
+      const mal = (bokning ? document.getElementById(`schema-prov-bokning-${bokning}`) : null)
+        ?? sektion?.querySelector<HTMLElement>('h2, h3');
+      mal?.scrollIntoView({ block: 'center' });
+      mal?.focus({ preventScroll: true });
+    });
+  }
   const recoveryFore = fore?.key === recoveryKey ? fore : null;
   const hinderUnderlag = inaktuelltUnderlag ? aktuelltUnderlag : forslag;
   const underlagshinder = hinderUnderlag && hinderUnderlag.metrics.lessons === 0 && <UnderlagHinder forslag={hinderUnderlag} onTeaching={() => diagnosMal({ target: 'tjanst', label: 'Öppna tjänstefördelningen' })} onNeeds={() => diagnosMal({ target: 'timplan', label: 'Öppna timplanerna' })}/>;
@@ -1908,9 +1928,12 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     <output aria-live="polite" className="schema-note">{busy && !fortsatt?.loading ? berakningssteg === 'forbereder' ? 'Förbereder ett nytt schemaförslag…' : berakningssteg === 'diagnos' ? 'Kontrollerar underlaget före beräkning…' : `Schemamotorn räknar, upp till ${solveTimeMs / 1000} sekunder. Därefter kontrolleras resultatet.` : motor?.avbrutet ? 'Beräkningen avbröts. Utkastet är oförändrat.' : ''}</output>
     {!sokning && diagnosAktuell && diagnosAktuell.findings.length > 0 && <ForeBerakning findings={diagnosAktuell.findings} busy={busy || checking} onContinue={() => void run(true, diagnosAktuell.releaseLocks)} onTarget={diagnosMal}/>}
     {error && <div className="valplan-alert" role="alert"><p>{error}</p></div>}
+    {!fonster && aktuelltProvhinder && <Provhinder key={aktuelltProvhinder.nyckel} {...aktuelltProvhinder}
+      headingRef={provhinderRubrik} disabled={busy || checking} onBookings={() => visaProvunderlag('aktiviteter')}
+      onBasis={() => visaProvunderlag('underlag')} onBooking={ref => visaProvunderlag('aktiviteter', ref)} onSessionLost={onSessionLost}/>}
     {moveError && <div ref={moveErrorRef} tabIndex={-1} className="valplan-alert" role="alert"><p>{moveError}</p></div>}
     {!inaktuelltUnderlag && underlagshinder}
-    {!forslag && !busy && !error && <p className="empty-state">Inget förslag ännu. Välj vad schemat gäller, se över villkoren och ta fram ett schemaförslag.</p>}
+    {!forslag && !busy && !error && !aktuelltProvhinder && <p className="empty-state">Inget förslag ännu. Välj vad schemat gäller, se över villkoren och ta fram ett schemaförslag.</p>}
   </>;
   const regelformId = `${resultHeading}-regler`;
   // En kvarvarande salbild kan visas under omläsning. Förhandsgranskning och användning behöver den aktuella läsningen.
@@ -2073,7 +2096,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       </section>}
       {underlagshinder}
     </>}
-    {!fonster && visaGranska && (error || moveError || !!diagnosAktuell?.findings.length || (!inaktuelltUnderlag && underlagshinder)) && meddelanden}
+    {!fonster && visaGranska && (error || moveError || aktuelltProvhinder || !!diagnosAktuell?.findings.length || (!inaktuelltUnderlag && underlagshinder)) && meddelanden}
     {!fonster && visaGranska && omrakningsvy}
     {!fonster && visaGranska && aktivitetForslag && <DateradAktivitetsgranskning forslag={aktivitetForslag.result} salar={aktivitetsSalar} ansvariga={aktivitetsAnsvariga}
       error={aktivitetForslag.error} stale={aktivitetForslag.stale || versionAndrad(aktivitetForslag.version)} busy={checking}
@@ -2157,6 +2180,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     </>}
     </fieldset>
     {visaForbered && <Omrade id="underlag" titel="Underlag">
+        {!!aktuelltProvhinder?.hinder.datumkonflikter?.length && <Provkonflikter conflicts={aktuelltProvhinder.hinder.datumkonflikter}
+          onOpenBooking={ref => visaProvunderlag('aktiviteter', ref)}/>}
         <div className="rounded-lg border border-border bg-card p-4 space-y-3" data-underlag={forutsattningar ? 'last' : underlagLas.error ? 'fel' : 'laser'}>
           {underlagLas.error && <div className="flex flex-wrap items-center gap-3"><output>{underlagLas.error}</output><Button type="button" variant="outline" onClick={underlagLas.reload}>Läs underlaget igen</Button></div>}
           {!forutsattningar && !underlagLas.error && <output className="schema-note">{issues.length ? 'Underlaget läses när felen i villkoren är rättade.' : 'Läser underlaget…'}</output>}

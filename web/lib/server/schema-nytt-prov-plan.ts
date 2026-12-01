@@ -1,13 +1,16 @@
 import { provRensaMotorval, type NationellaProvRegister, type NationellProvbokning } from '../nationella-prov.ts';
-import type { SchemaDatedDay, SchemaKontrollRequest, SchemaPeriod } from '../schema-contract.ts';
-import { parseSchemaDatumAndringar, SchemaDatumError, schemaDatumTermTillaten, type SchemaDatumAndring } from '../schema-datum.ts';
+import { SCHEMA_LIMITS, type SchemaDatedDay, type SchemaForslag, type SchemaForslagLesson, type SchemaKontrollRequest, type SchemaPeriod } from '../schema-contract.ts';
+import { parseSchemaDatumAndringar, SchemaDatumError, schemaDatumNyckel, schemaDatumOriginal, schemaDatumTermTillaten,
+  type SchemaDatumAndring, type SchemaDatumAvvikelse, type SchemaDatumTillfalle } from '../schema-datum.ts';
 import { schemaDateradAktivitetsdefinition, type SchemaAktivitetsForslag } from '../schema-daterad-aktivitet.ts';
 import { schemaDraftHash, type SchemaDraft } from '../schema-draft-contract.ts';
-import type { SchemaNyttProvBokningshinder, SchemaNyttProvProblem } from '../schema-nytt-prov.ts';
+import { SCHEMA_NYTT_PROV_VISNINGSGRANS as GRANS, SCHEMA_NYTT_PROV_PROBLEMTEXT, type SchemaNyttProvBokningshinder, type SchemaNyttProvProblem,
+  type SchemaNyttProvDatumkonflikt, type SchemaNyttProvGrundschema, type SchemaNyttProvKonfliktpass } from '../schema-nytt-prov.ts';
 import { schemaOmrakning } from '../schema-omrakning.ts';
 import { schemaProvBerakning, type SchemaLastVaktHinder, type SchemaProvBerakningIndata, type SchemaProvBerakningResultat } from '../schema-provberakning.ts';
 import { schemaProvdagProjektion } from '../schema-provdag-projektion.ts';
 import { schemaProvResultHash } from '../schema-provforslag.ts';
+import type { SchemaUnderlag } from '../schema-underlag.ts';
 import { schemaDatumGrund, valideraSchemaDatum } from './schema-datum.ts';
 import { kontrolleraAktivitetensProv, planeraDateradAktivitet } from './schema-daterad-aktivitet.ts';
 import type { readDraftBasis } from './schema-draft.ts';
@@ -16,7 +19,8 @@ import { validateSchema } from './schemamotor.ts';
 type TidigareUtkast = Pick<SchemaDraft, 'id' | 'base' | 'datedOverrides' | 'datedActivities' | 'datedActivityDefinitions'>;
 type Planeringsval = { validate?: SchemaProvBerakningIndata['validate']; tidigasteErsattning?: string; draft?: TidigareUtkast | null };
 type Provplanering = { result: SchemaProvBerakningResultat; bokningar: NationellProvbokning[]; dateIssues: number;
-  bokningarMedHinder: SchemaNyttProvBokningshinder[]; datedOverrides: SchemaDatumAndring[]; bevaradeDatum: SchemaDatumAndring[];
+  bokningarMedHinder: SchemaNyttProvBokningshinder[]; datumkonflikter: SchemaNyttProvDatumkonflikt[];
+  datedOverrides: SchemaDatumAndring[]; bevaradeDatum: SchemaDatumAndring[];
   dateradAktivitet?: SchemaAktivitetsForslag };
 const idag = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date());
 
@@ -53,16 +57,105 @@ export function provUtanEgnaMotorval(register: NationellaProvRegister, draftId: 
   return register.document.bokningar.map((b, index) => urval.has(b.id) ? rena[index] : b);
 }
 
+const visningstext = (value: string, limit: number) => value.replace(/\p{Cc}/gu, ' ').trim().slice(0, limit);
+
+function passetiketter(underlag: SchemaUnderlag) {
+  const gruppnamn = new Map(underlag.labels.classes.map(c => [c.id, c.name]));
+  const deltagare = new Map(underlag.problem.lessons.map(pass => [pass.id, [...new Set(pass.groups.flatMap(id => {
+    const namn = underlag.labels.names[id] ?? gruppnamn.get(id);
+    return namn ? [namn] : [];
+  }))].join(', ')]));
+  return ({ id, title }: SchemaForslagLesson) => ({ id, titel: visningstext(title, GRANS.titel),
+    deltagarnamn: visningstext(deltagare.get(id) ?? '', GRANS.deltagarnamn) || null });
+}
+
+/** Begränsad läsvy av just den grund som beräkningen använde. Inga elev- eller resursidentiteter följer med. */
+export function nyttSchemaProvGrundschema(forslag: SchemaForslag, underlag: SchemaUnderlag): SchemaNyttProvGrundschema {
+  const etikett = passetiketter(underlag);
+  const pass = forslag.lessons.flatMap(l => l.day === null || l.startMin === null ? [] : [
+    { ...etikett(l), dag: l.day, startMin: l.startMin, slutMin: l.startMin + l.durationMin },
+  ]);
+  pass.sort((a, b) => a.dag - b.dag || a.startMin - b.startMin || a.titel.localeCompare(b.titel, 'sv') || a.id.localeCompare(b.id));
+  return { antalPass: forslag.metrics.lessons, placerade: pass.length, pass: pass.slice(0, GRANS.grundpass) };
+}
+
+type Krockkod = 'aktivitet_krock' | 'prov_krock_med_undervisning';
+type Krock = { tillfalle: SchemaDatumTillfalle; bokningIds: Set<string>; kod: Krockkod };
+
+function laggTillKrock(krockar: Map<string, Krock>, tillfalle: SchemaDatumTillfalle, bokningIds: string[], kod: Krockkod) {
+  const key = `${kod}:${tillfalle.key}`, tidigare = krockar.get(key);
+  if (tidigare) {
+    for (const id of bokningIds) tidigare.bokningIds.add(id);
+  } else {
+    krockar.set(key, { tillfalle, bokningIds: new Set(bokningIds), kod });
+  }
+}
+
 async function raknaMedBokningshinder(indata: SchemaProvBerakningIndata) {
   const vakthinder = new Map<string, SchemaLastVaktHinder[]>();
+  const krockar = new Map<string, Krock>();
   const result = await schemaProvBerakning({ ...indata,
-    onLastVaktHinder: (id, hinder) => vakthinder.set(id, [...(vakthinder.get(id) ?? []), hinder]) });
+    onLastVaktHinder: (id, hinder) => vakthinder.set(id, [...(vakthinder.get(id) ?? []), hinder]),
+    onKvarvarandeKrock: (tillfalle, bokningIds, kod) => laggTillKrock(krockar, tillfalle, bokningIds, kod) });
   const bokningarMedHinder = result.bokningar.flatMap(({ id, namn, datum, deltagarnamn, problem }) => {
     if (!problem.length) return [];
-    const specificerade = problem.flatMap<SchemaNyttProvProblem>(kod => kod === 'last_vakt_upptagen' ? vakthinder.get(id) ?? [kod] : [kod]);
+    const specificerade = [...new Set(problem.flatMap<SchemaNyttProvProblem>(kod => kod === 'last_vakt_upptagen' ? vakthinder.get(id) ?? [kod] : [kod]))];
     return [{ id, namn, datum, deltagarnamn, problem: specificerade }];
   });
-  return { result, bokningarMedHinder };
+  return { result, bokningarMedHinder, krockar };
+}
+
+function provDatumkonflikter(underlag: SchemaUnderlag, forslag: SchemaForslag, beraknat: Awaited<ReturnType<typeof raknaMedBokningshinder>>,
+  overrides: SchemaDatumAndring[], violations: SchemaDatumAvvikelse[] = []): SchemaNyttProvDatumkonflikt[] {
+  const etikett = passetiketter(underlag), andringar = new Map(overrides.map(a => [schemaDatumNyckel(a), a]));
+  const pass = new Map(forslag.lessons.map(l => [l.id, l]));
+  const actual = (t: SchemaDatumTillfalle): SchemaNyttProvKonfliktpass => ({
+    ...etikett(t.lesson), datum: t.date, startMin: t.lesson.startMin, slutMin: t.lesson.startMin === null ? null : t.lesson.startMin + t.length,
+    originalDatum: t.originalDate, tillfallesId: t.key,
+  });
+  const bokningarPerTillfalle = new Map<string, Set<string>>();
+  for (const { tillfalle, bokningIds } of beraknat.krockar.values()) {
+    const ids = bokningarPerTillfalle.get(tillfalle.key) ?? new Set<string>();
+    for (const id of bokningIds) ids.add(id);
+    bokningarPerTillfalle.set(tillfalle.key, ids);
+  }
+  const passkrockar = [...beraknat.krockar.values()].map(({ tillfalle, bokningIds, kod }) => ({
+    datum: tillfalle.date, kod, bokningIds: [...bokningIds],
+    meddelande: kod === 'aktivitet_krock' ? SCHEMA_NYTT_PROV_PROBLEMTEXT.aktivitet_krock
+      : 'Undervisningspasset krockar med provet. Ett ersättningstillfälle som klarar kontrollen saknas.',
+    pass: [actual(tillfalle)],
+  }));
+  const tidPerBokning = new Map(beraknat.result.bokningar.map(b => [b.id, b]));
+  const bokningskrockar = beraknat.bokningarMedHinder.flatMap(b => b.problem.map(kod => {
+    const tid = tidPerBokning.get(b.id);
+    return { datum: b.datum, kod, meddelande: SCHEMA_NYTT_PROV_PROBLEMTEXT[kod], bokningIds: [b.id],
+      pass: [{ id: `prov-${b.id}`, titel: visningstext(b.namn, GRANS.titel),
+        deltagarnamn: visningstext(b.deltagarnamn, GRANS.deltagarnamn) || null, datum: b.datum,
+        startMin: tid?.startMin ?? null, slutMin: tid?.slutMin ?? null, originalDatum: null, tillfallesId: null }] };
+  }));
+  const valideringskrockar = violations.map(v => {
+    const tillfallen = v.occurrences.slice(0, GRANS.konfliktpass).flatMap(key => {
+      const [lesson, originalDate] = key.split('@');
+      const o = schemaDatumOriginal(forslag, { lesson, originalDate });
+      if (!o) return [];
+      const a = andringar.get(key);
+      return [a ? { ...actual(o), datum: a.date, startMin: a.startMin, slutMin: a.startMin + a.durationMin } : actual(o)];
+    });
+    const kanda = new Set(tillfallen.map(t => t.id));
+    for (const id of v.lessons) {
+      if (tillfallen.length >= GRANS.konfliktpass) break;
+      const l = pass.get(id);
+      if (l && !kanda.has(id)) tillfallen.push({ ...etikett(l), datum: v.date, startMin: null, slutMin: null, originalDatum: null, tillfallesId: null });
+    }
+    return {
+      datum: v.date, kod: v.code, meddelande: visningstext(v.message, SCHEMA_LIMITS.message) || 'Datumet behöver kontrolleras.',
+      bokningIds: [...new Set(v.occurrences.flatMap(key => [...bokningarPerTillfalle.get(key) ?? []]))],
+      pass: tillfallen,
+    };
+  });
+  return [...valideringskrockar, ...passkrockar, ...bokningskrockar]
+    .sort((a, b) => a.datum.localeCompare(b.datum) || (a.pass[0]?.startMin ?? -1) - (b.pass[0]?.startMin ?? -1) || a.kod.localeCompare(b.kod))
+    .slice(0, GRANS.konflikter);
 }
 
 /** Bygger och kontrollerar ett daterat provschema för det nya veckomönstret. Skrivningen görs av anroparen. */
@@ -83,8 +176,10 @@ export async function planeraNyttSchemaProv(source: Awaited<ReturnType<typeof re
   const berakning: SchemaProvBerakningIndata = { plan: source.plan, underlag, forslag, datedBasis: source.datedBasis, datedOverrides: bevaradeDatum,
     bokningar: valdaProv, salar: source.basis.skolsalar?.salar ?? [], vakter: source.schoolDuties,
     lastaPass: input.locks?.placements.map(placering => placering.lesson), tidigasteErsattning, validate };
-  const { result, bokningarMedHinder } = await raknaMedBokningshinder(berakning);
-  if (!provresultatKomplett(result)) return { result, bokningar, bokningarMedHinder, dateIssues: 0, datedOverrides: bevaradeDatum, bevaradeDatum };
+  const beraknat = await raknaMedBokningshinder(berakning);
+  const { result, bokningarMedHinder } = beraknat;
+  if (!provresultatKomplett(result)) return { result, bokningar, bokningarMedHinder, dateIssues: 0,
+    datumkonflikter: provDatumkonflikter(underlag, forslag, beraknat, bevaradeDatum), datedOverrides: bevaradeDatum, bevaradeDatum };
 
   const datedOverrides = parseSchemaDatumAndringar([...bevaradeDatum, ...result.ersattningar]);
   const resursval = new Map(result.bokningar.map(prov => [prov.id, prov]));
@@ -97,7 +192,8 @@ export async function planeraNyttSchemaProv(source: Awaited<ReturnType<typeof re
   const slutkontroll = await raknaMedBokningshinder({ ...slutligPlan, tidigasteErsattning: `${input.schoolYear + 1}-07-01` });
   const datumkontroll = await valideraSchemaDatum(source, underlag, forslag, datedOverrides, dagar, validate);
   // Det sparade resultatet ska också vara konfliktfritt enligt kalenderns visuella datumprojektion.
-  const kvarvarande = schemaProvdagProjektion(slutligPlan, dagar).installda.length;
+  const kvarvarande = schemaProvdagProjektion(slutligPlan, dagar,
+    (tillfalle, bokningIds) => laggTillKrock(slutkontroll.krockar, tillfalle, bokningIds, 'prov_krock_med_undervisning')).installda.length;
   const dateIssues = Math.max(slutkontroll.result.bortfall.length, kvarvarande)
     + slutkontroll.result.bokningar.reduce((sum, prov) => sum + prov.problem.length, 0) + datumkontroll.total;
   const definition = draft?.datedActivityDefinitions?.[0] ?? (draft?.datedActivities?.[0] && schemaDateradAktivitetsdefinition(draft.datedActivities[0]));
@@ -105,6 +201,8 @@ export async function planeraNyttSchemaProv(source: Awaited<ReturnType<typeof re
     ? await planeraDateradAktivitet(source, underlag, forslag, datedOverrides, definition, input.locks?.placements ?? [], medResurser, validate)
     : undefined;
   if (dateradAktivitet && !dateradAktivitet.blockers.length) kontrolleraAktivitetensProv([dateradAktivitet.activity], medResurser, source.plan);
-  return { result, bokningar: dateIssues === 0 ? medResurser : bokningar, bokningarMedHinder: slutkontroll.bokningarMedHinder, dateIssues, datedOverrides, bevaradeDatum,
+  return { result, bokningar: dateIssues === 0 ? medResurser : bokningar, bokningarMedHinder: slutkontroll.bokningarMedHinder, dateIssues,
+    datumkonflikter: dateIssues ? provDatumkonflikter(underlag, forslag, slutkontroll, datedOverrides, datumkontroll.violations) : [],
+    datedOverrides, bevaradeDatum,
     ...(dateradAktivitet && { dateradAktivitet }) };
 }

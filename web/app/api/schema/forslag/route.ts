@@ -13,7 +13,7 @@ import { readNationellaProv } from '../../../../lib/server/nationella-prov.ts';
 import { readSchemaDatedBasis } from '../../../../lib/server/schema-datum-read.ts';
 import { readSchemaDraftSnapshot } from '../../../../lib/server/schema-draft.ts';
 import { SCHEMA_DRAFT_VERSION } from '../../../../lib/schema-draft-contract.ts';
-import { nyttSchemaProvKomplett, nyttSchemaProvResultHash, planeraNyttSchemaProv, provForPeriod } from '../../../../lib/server/schema-nytt-prov-plan.ts';
+import { nyttSchemaProvGrundschema, nyttSchemaProvKomplett, nyttSchemaProvResultHash, planeraNyttSchemaProv, provForPeriod } from '../../../../lib/server/schema-nytt-prov-plan.ts';
 import { schemaNyttProvKallHash } from '../../../../lib/server/schema-nytt-prov-kalla.ts';
 import { SchemaDatumError } from '../../../../lib/schema-datum.ts';
 import type { SchemaNyttProvPlanering } from '../../../../lib/schema-nytt-prov.ts';
@@ -74,13 +74,15 @@ export async function POST(request: Request): Promise<Response> {
     if (!read.prov) return json(forslag, init);
     const { source, draft, register, bookings } = read.prov;
     if (!forslag.metrics.placed || forslag.metrics.unplaced) return json({ code: 'conflict', correlationId,
-      details: { reason: 'schema_nytt_prov_unresolved', bookings, resourceIssues: 0, remainingMinutes: 0, dateIssues: 0, unplaced: forslag.metrics.unplaced } }, { ...init, status: 409 });
+      details: { reason: 'schema_nytt_prov_unresolved', bookings, resourceIssues: 0, remainingMinutes: 0, dateIssues: 0,
+        unplaced: forslag.metrics.unplaced, grundschema: nyttSchemaProvGrundschema(forslag, underlag) } }, { ...init, status: 409 });
     const plan = await planeraNyttSchemaProv(source, { ...read.input, villkor: forslag.villkor, contractVersion: SCHEMA_CONTRACT_VERSION,
       grundFingerprint: forslag.grundFingerprint, placements: solution.placements }, register, { draft });
     if (!nyttSchemaProvKomplett(plan)) return json({ code: 'conflict', correlationId, details: { reason: 'schema_nytt_prov_unresolved', bookings,
       resourceIssues: plan.result.bokningar.filter(b => !b.sal || !b.vakter.length || b.problem.length > 0).length,
       remainingMinutes: plan.result.bortfall.reduce((sum, b) => sum + b.kvarMin, 0), dateIssues: plan.dateIssues,
-      bokningarMedHinder: plan.bokningarMedHinder } }, { ...init, status: 409 });
+      bokningarMedHinder: plan.bokningarMedHinder, datumkonflikter: plan.datumkonflikter,
+      grundschema: nyttSchemaProvGrundschema(forslag, underlag) } }, { ...init, status: 409 });
     const provplanering: SchemaNyttProvPlanering = { draftId: draft?.id ?? null, expectedRevision: draft?.revision ?? 0, provrevision: register.revision,
       sourceHash: await schemaNyttProvKallHash(source, draft, register, forslag.villkor), resultHash: await nyttSchemaProvResultHash(plan),
       bookings: plan.result.bokningar.length, moveCount: plan.result.ersattningar.length,
