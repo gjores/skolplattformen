@@ -30,7 +30,7 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: aff12365d6cf069df11d532b8efc92dae876714b
+schema_runtime_revision: e73c4776b8f081cfe99d8d4eaa3d1f8a4956beb6
 schema_candidate_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
 schema_candidate_status: swedish_groups_app_and_migration_verified_with_synthetic_planning
 schema_motor_contract_version: 5
@@ -40,6 +40,8 @@ schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
 user_trial_status: swedish_groups_installed_awaiting_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-01 – Röda provkrockar i underlaget på 3012.** Den stoppade beräkningen visar berörda daterade tillfällen i förhandsgranskningen och under Förbered. Ett isolerat prov med riktig schemamotor återgav fyra avvikelser för två tillfällen och verifierade att beräkningen bevarade de sparade revisionerna. [Verifiering av provkrockar](phases/05.2-schemamodul/05.2-SM-PROV-BRYTER-UNDERVISNING-PLAN.md#riktad-uppföljning-2026-12-01)
 
 **2026-12-01 – Salunderlag och salsättning på 3012.** Förhandsgranskningen väntar på aktuellt salunderlag och Salar länkar direkt till obesvarade behov. Rektorsförhandsgranskningen av version 49 godkände 35 salförslag med tiderna kvar. Utkastet sparades inte vid kontrollen. [UXF-41 verifiering](phases/05.2-schemamodul/05.2-SM-UXF-41-SALSATTNING-PLAN.md#riktad-uppföljning-2026-12-01)
 
