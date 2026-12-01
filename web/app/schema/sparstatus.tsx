@@ -5,8 +5,9 @@ import { Input } from '@/components/ui/input';
 import type { SchemaSparstatus } from '@/lib/schema-spara.ts';
 
 const TEXT = { loading: 'Läser sparat utkast…', idle: 'Osparade ändringar', saving: 'Sparar utkast…', saved: 'Sparat på servern', error: 'Utkastet behöver kontrolleras', unknown: 'Sparandet behöver kontrolleras', conflict: 'En nyare version finns', stale: 'Underlaget har ändrats' };
-export function Sparstatus({ state, name, disabled, child, onName, onSave, onRead, onNew, tomning, tomningsknapp, tomningsfel }: {
+export function Sparstatus({ state, name, disabled, child, onName, onSave, onRead, onNew, onReview, tomning, tomningsknapp, tomningsfel }: {
   state: SchemaSparstatus; name: string; disabled: boolean; child: boolean; onName: (value: string) => void; onSave: () => void; onRead: () => void; onNew: () => void;
+  onReview?: () => void;
   tomning?: { undo: boolean; disabled: boolean; onClick: () => void }; tomningsknapp?: Ref<HTMLButtonElement>; tomningsfel?: string | null;
 }) {
   const nameId = useId();
@@ -24,6 +25,8 @@ export function Sparstatus({ state, name, disabled, child, onName, onSave, onRea
     {state.message && <p role={failed ? 'alert' : undefined} className={failed ? 'text-destructive' : 'text-muted-foreground'}>{state.message}</p>}
     {!child && state.phase === 'error' && !state.revision && <Button type="button" variant="outline" onClick={onRead}>Försök läsa utkastet igen</Button>}
     {!child && state.phase === 'conflict' && <Button type="button" variant="outline" onClick={onRead}>Läs serverns version…</Button>}
-    {!child && state.phase === 'stale' && <Button type="button" variant="outline" disabled={disabled} onClick={onNew}>Ta fram nytt förslag från aktuellt underlag</Button>}
+    {!child && state.phase === 'stale' && <Button type="button" variant="outline" disabled={disabled} onClick={onReview ?? onNew}>
+      {onReview ? 'Granska det sparade schemat' : 'Ta fram nytt förslag från aktuellt underlag'}
+    </Button>}
   </section>;
 }

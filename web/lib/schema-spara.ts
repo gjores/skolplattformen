@@ -67,7 +67,10 @@ export class SchemaSparko {
       this.contentHash = draft?.contentHash ?? null;
       this.target = draft ? schemaSparinnehall(draft) : null; this.acknowledged = this.target ? schemaSparnyckel(this.target) : null;
       this.command = null; this.loaded = true;
-      this.publish(draft?.stale ? 'stale' : draft ? 'saved' : 'idle', draft?.stale ? 'Underlaget har ändrats sedan utkastet sparades. Det sparade schemat visas. Ta fram ett nytt förslag innan du fortsätter redigera.' : null);
+      const staleMessage = draft?.refreshEligible
+        ? 'Tjänstefördelningen har publicerats. Kontrollera det sparade schemat under Granska.'
+        : 'Underlaget har ändrats sedan utkastet sparades. Det sparade schemat visas. Ta fram ett nytt förslag innan du fortsätter redigera.';
+      this.publish(draft?.stale ? 'stale' : draft ? 'saved' : 'idle', draft?.stale ? staleMessage : null);
       return draft;
     } catch (error) {
       this.publish('error', 'Det sparade utkastet kunde inte läsas. Försök igen innan du börjar redigera.'); throw error;

@@ -1,5 +1,6 @@
 import { parseConflictDetails, type ConflictDetails } from './pupil-register-model.ts';
 import { parseSchemaNyttProvHinder, type SchemaNyttProvHinder } from './schema-nytt-prov.ts';
+import { parseSchemaDraftRefreshConflicts, type SchemaDraftRefreshConflict } from './schema-draft-contract.ts';
 import { messageText, reduceEpochHeader } from './session-channel.ts';
 
 export class ApiError extends Error {
@@ -14,6 +15,7 @@ export class ApiError extends Error {
   public issues: string[];
   public schemaNyttProv: SchemaNyttProvHinder | null;
   public tjanstVersionNo: number | null;
+  public schemaDraftRefreshConflicts: SchemaDraftRefreshConflict[] = [];
   constructor(
     code: string,
     status: number,
@@ -151,7 +153,13 @@ async function request<T>(
       const versionNo = reason === 'schema_publication_tjanst_not_published' && code === 'conflict' && response.status === 409
         ? (error.details as { tjanstVersionNo?: unknown }).tjanstVersionNo : null;
       const tjanstVersionNo = typeof versionNo === 'number' && Number.isSafeInteger(versionNo) && versionNo > 0 ? versionNo : null;
-      throw new ApiError(code, response.status, correlationId, details, hasExplicitCode, reason, issues, provhinder, tjanstVersionNo);
+      const failure = new ApiError(code, response.status, correlationId, details, hasExplicitCode, reason, issues, provhinder, tjanstVersionNo);
+      if (reason === 'schema_draft_refresh_conflicts' && code === 'conflict' && response.status === 409) {
+        const conflicts = (error.details as { conflicts?: unknown }).conflicts;
+        try { failure.schemaDraftRefreshConflicts = parseSchemaDraftRefreshConflicts(conflicts); }
+        catch { /* Använd det allmänna beskedet om konfliktraderna saknas. */ }
+      }
+      throw failure;
     }
     if (unexpectedEpoch) {
       throw new DOMException('Begäran tillhör en tidigare kontext.', 'AbortError');

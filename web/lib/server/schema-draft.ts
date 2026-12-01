@@ -6,21 +6,28 @@ import { readSchemaBasis } from './schema-read.ts';
 import { readSchemaDatedBasis } from './schema-datum-read.ts';
 import { valideraSchemaDatum } from './schema-datum.ts';
 import { kontrolleraAktivitetensProv, valideraDateradAktivitetsplan } from './schema-daterad-aktivitet.ts';
-import type { SchemaDatedBasis } from '../schema-datum-underlag.ts';
+import { schemaDatumUnderlag, type SchemaDatedBasis } from '../schema-datum-underlag.ts';
+import { schemaDateradeAktivitetsbortfall, schemaDateradeAktivitetsflyttar } from '../schema-daterad-aktivitet.ts';
 import { SchemaDatumError, schemaDatumTermTillaten } from '../schema-datum.ts';
 import { SchemaEngineError, validateSchema } from './schemamotor.ts';
 import { buildSchemaUnderlag, schemaForslag, schemaKontroll } from '../schema-underlag.ts';
-import { SchemaContractError, checkSchemaPlacements, sammaGrund, villkorNyckel, type SchemaForslagRequest, type SchemaSolution, type SchemaVillkor } from '../schema-contract.ts';
+import { SCHEMA_TERMS, SchemaContractError, checkSchemaPlacements, sammaGrund, villkorNyckel, type SchemaCheck, type SchemaForslagRequest, type SchemaSolution, type SchemaVillkor } from '../schema-contract.ts';
 import { SchemaFordelningError } from '../schema-fordelning.ts';
 import { avvikelseNyckel, medvetenKrock, medvetenMarkering, medvetnaAvvikelser } from '../schema-utkast.ts';
 import { SCHEMA_DRAFT_BYTES, SCHEMA_DRAFT_VERSION, SchemaDraftError, parseSchemaDraft, parseSchemaDraftDocument, parseSchemaDraftReceipt, parseSchemaDraftSaveReply,
   parseSchemaDraftScope, parseSchemaDraftSave, parseSchemaDraftStatusRequest, parseSchemaDraftResetRequest, schemaDraftDocument, schemaDraftHash, schemaDraftResetHash,
+  SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT, parseSchemaDraftRefreshRequest, schemaDraftRefreshHash,
   type SchemaDraft, type SchemaDraftDocument, type SchemaDraftLessonSource, type SchemaDraftReadReply, type SchemaDraftSave, type SchemaDraftSaveReply, type SchemaDraftScope,
+  type SchemaDraftRefreshConflict, type SchemaDraftRefreshPreviewReply, type SchemaDraftRefreshRequest,
   type SchemaDraftResetRequest, type SchemaDraftStatusRequest, type SchemaDraftStatusReply } from '../schema-draft-contract.ts';
 import { logEvent, type EventInput } from './events.ts';
 import { salIfyllning } from '../schema-utan-sal.ts';
-import { NATIONELLA_PROV_VERSION, parseNationellaProvSave, provRensaMotorval } from '../nationella-prov.ts';
+import { NATIONELLA_PROV_VERSION, parseNationellaProvSave, provRensaMotorval, type NationellProvbokning } from '../nationella-prov.ts';
 import { readNationellaProv, readNationellaProvMedMotorhistorik, sparaNationellaProv } from './nationella-prov.ts';
+import { schemaProvBerakning } from '../schema-provberakning.ts';
+import { schemaProvdagProjektion } from '../schema-provdag-projektion.ts';
+import { schemaWeekday } from '../schema-vecka.ts';
+import { provForPeriod } from './schema-nytt-prov-plan.ts';
 
 type ReadBasis = Awaited<ReturnType<typeof readSchemaBasis>> & { datedBasis: SchemaDatedBasis;
   datedActivityDuties?: Awaited<ReturnType<typeof readSchemaBasis>>['schoolDuties'] };
@@ -179,6 +186,22 @@ async function rawDraft(value: unknown, scope: SchemaDraftScope, stale: boolean)
     if (draft.contentHash !== await schemaDraftHash(document) || draft.sourceHash !== document.source.digest) throw new SchemaDraftError();
     return draft;
   } catch { throw new AuditUnavailable(); }
+}
+
+/** Reconstruct one status transition, then compare the entire server-side source of the saved revision. */
+async function canRefresh(draft: SchemaDraft, read: ReadBasis): Promise<boolean> {
+  const { plan } = read, version = plan.version;
+  if (!draft.base || !draft.basisVillkor || draft.base.basis?.status !== 'draft' || draft.requiresRecalculation
+    || version?.status !== 'published' || version.id !== draft.source.planId || version.versionNo !== draft.base.basis.versionNo
+    || plan.revision !== draft.source.planRevision + 1 || !read.basis.time.current || read.basis.time.status !== 'faststalld'
+    || !read.sourceRefs.calendarVersionId || !read.datedBasis.complete) return false;
+  const before = { ...read, plan: { ...plan, revision: draft.source.planRevision, version: { ...version, status: 'draft' as const, publishedAt: null, publishedByName: null } } };
+  return draft.sourceHash === await schemaDraftSourceHash(before, [draft.basisVillkor, draft.workingVillkor]);
+}
+
+function refreshBookings(draft: SchemaDraft, prov: Awaited<ReturnType<typeof readNationellaProv>>) {
+  if (!draft.base) return [];
+  return provForPeriod(prov?.document.bokningar ?? [], draft.base.time.calendar?.days, draft.base.period);
 }
 export async function readSchemaDraftSnapshot(tx: Tx, ctx: Context, scope: SchemaDraftScope) {
   const result = await sqlRead(tx, ctx, scope);
@@ -343,6 +366,10 @@ export async function schemaDraftReadRoute(request: Request): Promise<Response> 
     if (!saved) return { body: { ...input, draft: null } satisfies SchemaDraftReadReply, event: event('schema_draft_read', input) };
     const read = await readDraftBasis(request, tx, ctx, currentInput(input, saved.basisVillkor ?? saved.workingVillkor));
     saved.stale = saved.sourceHash !== await schemaDraftSourceHash(read, [saved.basisVillkor, saved.workingVillkor]); checkProjection(saved, read, ctx);
+    if (saved.stale && await canRefresh(saved, read)) {
+      saved.refreshEligible = ctx.accessFunction === 'rektor'
+        || !refreshBookings(saved, await readNationellaProv(tx, ctx, input.unitId, input.schoolYear)).length;
+    }
     if (!saved.stale && !saved.base && saved.revision > 1) {
       const previous = await resetPrevious(tx, ctx, input, saved, false);
       if (previous) saved.resetUndoRevision = previous.revision;
@@ -424,6 +451,168 @@ export async function schemaDraftStatusRoute(request: Request): Promise<Response
       event: event('schema_draft_status', input, receipt?.draftId) };
   });
 }
+
+const refreshNotApplicable = () => new Deny('conflict', 409, { reason: 'schema_draft_refresh_not_applicable' });
+const refreshConflicts = (conflicts: SchemaDraftRefreshConflict[] = []) => new Deny('conflict', 409, {
+  reason: 'schema_draft_refresh_conflicts', ...(conflicts.length > 0 && { conflicts }),
+});
+
+async function validateExistingSchedule(read: ReadBasis, draft: SchemaDraft, input: SchemaDraftSave, bookings: NationellProvbokning[]) {
+  const document = await prepareSchemaDraft(read, input);
+  const { base } = document;
+  if (!base?.time.calendar || !document.basisVillkor || document.requiresRecalculation) throw refreshConflicts();
+  const sameContent = (d: SchemaDraftDocument) => [
+    d.basisVillkor, d.workingVillkor, d.placements, d.locks, d.intentional, d.datedOverrides,
+    d.datedActivities ?? [], d.datedActivityDefinitions ?? [], d.activityTypes, d.source.lessonSources,
+  ];
+  if (await schemaDraftHash(sameContent(document)) !== await schemaDraftHash(sameContent(draft))) throw refreshConflicts();
+
+  const { underlag } = draftUnderlag(read, input, document.basisVillkor);
+  if (underlag.omitted.some(o => o.reason === 'stale')) throw refreshConflicts();
+  const terms = base.period === 'lasar' ? SCHEMA_TERMS : [base.period];
+  const calendarDays = base.time.calendar.days.filter(d => d.schoolDay && schemaWeekday(d.date) < 5 && schemaDatumTermTillaten(base.period, d.term));
+  if (terms.some(term => !calendarDays.some(day => day.term === term))) throw refreshConflicts();
+
+  const conflicts = new Map<string, Set<string>>();
+  const knownLessons = new Set(base.lessons.map(pass => pass.id));
+  const recordConflict = (date: string, ids: string[] = []) => {
+    const existing = conflicts.get(date);
+    if (!existing && conflicts.size >= SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT) return;
+    const found = existing ?? new Set<string>();
+    for (const id of ids) if (found.size < SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT && knownLessons.has(id)) found.add(id);
+    conflicts.set(date, found);
+  };
+  const activities = document.datedActivities ?? [];
+  const datedOverrides = schemaDateradeAktivitetsflyttar(document.datedOverrides, activities);
+  const borttagnaTillfallen = schemaDateradeAktivitetsbortfall(activities);
+  const dated = schemaDatumUnderlag(read.plan, underlag, base, read.datedBasis, datedOverrides,
+    calendarDays.map(day => day.date), false, 'allaAndringar', borttagnaTillfallen);
+  for (const violation of dated.violations) recordConflict(violation.date, violation.lessons);
+  const validatedDays = new Map<string, SchemaCheck['violations']>();
+  for (const day of dated.days) {
+    if (!day.problem.lessons.length) continue;
+    const { id: _id, ...problem } = day.problem;
+    const key = JSON.stringify([problem, day.placements]);
+    let violations = validatedDays.get(key);
+    if (!violations) {
+      violations = (await validateSchema(day.problem, day.placements)).violations;
+      validatedDays.set(key, violations);
+    }
+    for (const violation of violations) {
+      const actual = violation.lessons.map(id => day.occurrences.get(id));
+      if (actual.some(pass => !pass)) throw new AuditUnavailable();
+      recordConflict(day.date, actual.map(pass => pass!.lesson.id));
+    }
+  }
+
+  if (bookings.length) {
+    for (const booking of bookings) {
+      if (booking.salId === null || !booking.vakter.length) recordConflict(booking.datum);
+      for (const activity of activities) {
+        try { kontrolleraAktivitetensProv([activity], [booking], read.plan); }
+        catch (error) {
+          if (!(error instanceof Deny)) throw error;
+          recordConflict(booking.datum, activity.moves.filter(move => move.date === booking.datum).map(move => move.lesson));
+        }
+      }
+    }
+    const fixedBookings = bookings.filter(booking => booking.salId !== null && booking.vakter.length > 0);
+    const examBasis = { plan: read.plan, underlag, forslag: base, datedBasis: read.datedBasis, datedOverrides,
+      bokningar: fixedBookings, salar: read.basis.skolsalar?.salar ?? [], borttagnaTillfallen };
+    const exam = await schemaProvBerakning({ ...examBasis, vakter: read.schoolDuties, lastaPass: document.locks.map(p => p.lesson),
+      befintligtSchema: true, validate: validateSchema, onKvarvarandeKrock: pass => recordConflict(pass.date, [pass.lesson.id]) });
+    const bookingById = new Map(fixedBookings.map(booking => [booking.id, booking]));
+    for (const result of exam.bokningar) {
+      const booking = bookingById.get(result.id);
+      if (!booking || result.problem.length || result.sal?.id !== booking.salId
+        || villkorNyckel(result.vakter.map(v => v.ref).sort()) !== villkorNyckel([...booking.vakter].sort())) recordConflict(result.datum);
+    }
+    schemaProvdagProjektion(examBasis, fixedBookings.map(booking => booking.datum), pass => recordConflict(pass.date, [pass.lesson.id]));
+    if (exam.bortfall.some(item => item.kvarMin > 0) && !conflicts.size) throw refreshConflicts();
+  }
+  if (conflicts.size || document.control?.total || document.intentional.length) {
+    throw refreshConflicts([...conflicts].sort(([a], [b]) => a.localeCompare(b)).map(([date, ids]) => ({ date, lessonIds: [...ids].sort() })));
+  }
+  return document;
+}
+
+async function refreshReplay(tx: Tx, ctx: Context, request: Request, input: SchemaDraftRefreshRequest, requestHash: string) {
+  const status = await sqlStatus(tx, ctx, { ...scopeKeys(input), commandId: input.commandId, draftId: input.draftId });
+  if (status.state === 'not_found' && status.receipt === null) return null;
+  let receipt;
+  try {
+    if (status.state !== 'completed') throw new SchemaDraftError();
+    receipt = parseSchemaDraftReceipt(status.receipt);
+  } catch { throw new AuditUnavailable(); }
+  if (receipt.requestHash !== requestHash) throw new Deny('conflict', 409, { reason: 'schema_draft_command_conflict' });
+  const draft = await rawDraft(status.draft, input, false);
+  const read = await readDraftBasis(request, tx, ctx, currentInput(input, draft.basisVillkor ?? draft.workingVillkor));
+  draft.stale = draft.sourceHash !== await schemaDraftSourceHash(read, [draft.basisVillkor, draft.workingVillkor]);
+  checkProjection(draft, read, ctx);
+  try { return parseSchemaDraftSaveReply({ ...scopeKeys(input), draft, receipt }, input); }
+  catch { throw new AuditUnavailable(); }
+}
+
+export async function schemaDraftRefreshRoute(request: Request): Promise<Response> {
+  const capture: { prepared?: { input: SchemaDraftRefreshRequest; draft: SchemaDraft; read: ReadBasis;
+    prov: Awaited<ReturnType<typeof readNationellaProv>>; bookings: NationellProvbokning[]; requestHash: string }; replay?: SchemaDraftSaveReply } = {};
+  const first = await protectedRoute(request, 'schema_draft_refresh_check', { mutating: false, mfa: true, audit: 'required', functions: [...FUNCTIONS] }, async (ctx, tx) => {
+    requireSameOrigin(request);
+    const input = await schemaDraftRequest(request, parseSchemaDraftRefreshRequest), requestHash = await schemaDraftRefreshHash(input);
+    if (input.action === 'apply') capture.replay = (await refreshReplay(tx, ctx, request, input, requestHash)) ?? undefined;
+    if (!capture.replay) {
+      const draft = await readSchemaDraftSnapshot(tx, ctx, input);
+      if (!draft || draft.id !== input.draftId || draft.revision !== input.expectedRevision || draft.contentHash !== input.contentHash) {
+        throw new Deny('conflict', 409, { reason: 'schema_draft_conflict' });
+      }
+      const read = await readDraftBasis(request, tx, ctx, currentInput(input, draft.basisVillkor ?? draft.workingVillkor));
+      checkProjection(draft, read, ctx);
+      if (!await canRefresh(draft, read)) throw refreshNotApplicable();
+      const prov = await readNationellaProv(tx, ctx, input.unitId, input.schoolYear), bookings = refreshBookings(draft, prov);
+      if (bookings.length && ctx.accessFunction !== 'rektor') throw new Deny('forbidden', 403);
+      capture.prepared = { input, draft, read, prov, bookings, requestHash };
+    }
+    return { body: null, event: event('schema_draft_refresh_check', input, input.draftId) };
+  });
+  if (!first.ok) return first;
+  const headers = { correlationId: first.headers.get('X-Correlation-Id') ?? '', epoch: Number(first.headers.get('X-Context-Epoch')) };
+  if (capture.replay) return json(capture.replay, headers);
+  if (!capture.prepared) throw new AuditUnavailable();
+  const { input, draft, read, prov, bookings, requestHash } = capture.prepared;
+  const save = { ...scopeKeys(input), commandId: input.commandId, draftId: draft.id, expectedRevision: draft.revision, name: draft.name,
+    basisVillkor: draft.basisVillkor, workingVillkor: draft.workingVillkor, grundFingerprint: draft.base?.grundFingerprint ?? null,
+    placements: draft.placements, locks: draft.locks, intentional: draft.intentional, datedOverrides: draft.datedOverrides,
+    activityTypes: draft.activityTypes, datedActivities: draft.datedActivities, datedActivityDefinitions: draft.datedActivityDefinitions } satisfies SchemaDraftSave;
+  let document;
+  try { document = await validateExistingSchedule(read, draft, save, bookings); }
+  catch (error) {
+    if (error instanceof SchemaEngineError) return json({ code: 'schema_engine_unavailable', details: { reason: error.reason }, correlationId: headers.correlationId }, { ...headers, status: 503 });
+    const failure = error instanceof Deny ? error
+      : error instanceof SchemaDraftError || error instanceof SchemaDatumError || error instanceof SchemaContractError || error instanceof SchemaFordelningError
+        ? refreshConflicts() : null;
+    if (!failure) throw error;
+    return json({ code: failure.code, details: failure.details, correlationId: headers.correlationId }, { ...headers, status: failure.status });
+  }
+  if (input.action === 'preview') return json({ ...scopeKeys(input), ready: true, draftId: draft.id, revision: draft.revision,
+    contentHash: draft.contentHash } satisfies SchemaDraftRefreshPreviewReply, headers);
+  return protectedRoute(request, 'schema_draft_refreshed', { mutating: true, mfa: true, audit: 'required', functions: [...FUNCTIONS] }, async (ctx, tx) => {
+    const replay = await refreshReplay(tx, ctx, request, input, requestHash);
+    if (replay) return { body: replay, event: event('schema_draft_refreshed', input, draft.id) };
+    // Schema-/provkommandots låsordning, följd av tjänstefördelningens och undervisningsgruppernas enhetslås.
+    await lasProvAr(tx, input);
+    await tx`select pg_advisory_xact_lock(hashtextextended(${input.unitId}, 5520))`;
+    const currentProv = await readNationellaProv(tx, ctx, input.unitId, input.schoolYear);
+    const current = await readDraftBasis(request, tx, ctx, currentInput(input, draft.basisVillkor ?? draft.workingVillkor));
+    if (!await canRefresh(draft, current) || currentProv?.revision !== prov?.revision
+      || villkorNyckel(current.basis.skolsalar ?? null) !== villkorNyckel(read.basis.skolsalar ?? null)
+      || villkorNyckel(current.schoolDuties) !== villkorNyckel(read.schoolDuties)) {
+      throw new Deny('conflict', 409, { reason: 'schema_draft_source_changed' });
+    }
+    const body = await commitSchemaDraft(tx, ctx, save, document, current, requestHash, read);
+    return { body, event: event('schema_draft_refreshed', input, draft.id) };
+  });
+}
+
 export async function schemaDraftSaveRoute(request: Request): Promise<Response> {
   const capture: { input?: SchemaDraftSave; read?: ReadBasis; replay?: SchemaDraftSaveReply; requestHash?: string } = {};
   const first = await protectedRoute(request, 'schema_draft_prepare', { mutating: false, mfa: true, audit: 'required', functions: [...FUNCTIONS] }, async (ctx, tx) => {

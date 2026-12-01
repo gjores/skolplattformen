@@ -12,6 +12,7 @@ export function useSchemaSpara({ scope, enabled, snapshot, onLoad, onSessionLost
   const [acknowledgedKey, setAcknowledgedKey] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [contentHash, setContentHash] = useState<string | null>(null);
+  const [refreshEligible, setRefreshEligible] = useState(false);
   const [readyFor, setReadyFor] = useState<string | null>(null), [reload, setReload] = useState(0);
   const queue = useRef<SchemaSparko | null>(null), waiting = useRef<string | null>(null);
   const latest = useRef({ snapshot, onLoad, onSessionLost });
@@ -34,6 +35,7 @@ export function useSchemaSpara({ scope, enabled, snapshot, onLoad, onSessionLost
     queue.current = value;
     void value.load().then(draft => {
       if (!current) return;
+      setRefreshEligible(draft?.refreshEligible === true);
       const { datedActivities: _datedActivities, datedActivityDefinitions: _datedActivityDefinitions, ...initial } = latest.current.snapshot;
       waiting.current = schemaSparnyckel(draft ? schemaSparinnehall(draft) : { ...initial, name: 'Schemautkast', basisVillkor: null, grundFingerprint: null, placements: [], locks: [], intentional: [], datedOverrides: [] });
       latest.current.onLoad(draft);
@@ -76,5 +78,6 @@ export function useSchemaSpara({ scope, enabled, snapshot, onLoad, onSessionLost
   const read = useCallback(() => setReload(value => value + 1), []);
   const visible: SchemaSparstatus = { ...state, dirty, phase: state.phase === 'saved' && dirty ? 'idle' : state.phase };
   return { state: visible, ready: !enabled || ready, draftId: enabled && ready ? draftId : null,
-    contentHash: enabled && ready ? contentHash : null, snapshotKey, flush, read, acceptNewBasis, pause, apply, revisionEfterSkrivning };
+    contentHash: enabled && ready ? contentHash : null, refreshEligible: enabled && ready && state.phase === 'stale' && refreshEligible,
+    snapshotKey, flush, read, acceptNewBasis, pause, apply, revisionEfterSkrivning };
 }

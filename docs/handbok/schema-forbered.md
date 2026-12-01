@@ -10,6 +10,8 @@ Rektor kan publicera en sparad version från **Schema → Granska → Publicerin
 
 Den version av tjänstefördelningen som schemautkastet bygger på behöver vara fastställd och publicerad. Kontrollera versionsnumret under **Underlag**. När rektor har publicerat tjänstefördelningen går du tillbaka till **Schema → Granska**, läser in aktuellt underlag och kontrollerar schemat igen. [Fastställ och publicera tjänstefördelningen](./tjanstefordelning.md#fastställ-och-publicera)
 
+Om tjänstefördelningen har publicerats med samma planeringsinnehåll kan du välja **Kontrollera befintligt schema** under **Aktuellt underlag** i **Granska**. Vid godkänd kontroll väljer du **Spara med aktuellt underlag**. Schemat får en ny revision och behåller tider, salar, lås och datumändringar. Om kontrollen hittar en avvikelse visas den före sparandet. Schemat publiceras sedan genom publiceringsflödet nedan.
+
 1. Kontrollera att rätt skola, läsår och period är valda och att utkastet är sparat. Alla pass ska ha tid. Publiceringen kontrollerar schemat mot den aktuella tjänstefördelningen, läsårskalendern och schemareglerna.
 2. Välj **Publicera schema…**. I **Kontrollera studiestarter före publicering** visas elever som saknar matchade ämnespass, elever som ännu saknar studieplan och planerade nivåer eller aktiviteter som behöver kontrolleras. Kontrollera berörda klass- och gruppmedlemskap samt de angivna nivåerna. Du kan gå tillbaka och rätta underlaget innan du publicerar.
 3. Välj **Fortsätt till publicering**. Om uppföljningar återstår väljer du **Fortsätt trots uppföljningar**. Kontrollera versionsnumret och perioden och bekräfta publiceringen. Uppgifterna finns kvar under **Uppföljning av publicerat schema**. Välj **Kontrollera uppföljningen igen** efter en rättelse.

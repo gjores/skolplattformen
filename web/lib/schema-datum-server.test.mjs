@@ -8,7 +8,7 @@ import { parseSchemaDatumSvar } from './schema-datum.ts';
 import { parseSchemaProvforslagSvar } from './schema-provforslag.ts';
 import { parseSchemaNyttProvForslag, parseSchemaNyttProvSaveReply } from './schema-nytt-prov.ts';
 import { schemaDateradAktivitetsdefinition } from './schema-daterad-aktivitet.ts';
-import { SCHEMA_DRAFT_VERSION, schemaDraftHash } from './schema-draft-contract.ts';
+import { SCHEMA_DRAFT_VERSION, parseSchemaDraftRefreshConflicts, parseSchemaDraftRefreshPreviewReply, schemaDraftHash, verifySchemaDraftRefreshReply } from './schema-draft-contract.ts';
 import { buildSchemaUnderlag } from './schema-underlag.ts';
 const id = n => `73111600-0000-4000-8000-${String(n).padStart(12, '0')}`, issuer = 'http://host.docker.internal:8180/realms/skolplattform-test';
 let state;
@@ -41,10 +41,14 @@ const fake = globalThis.__schemaDatumServerTest = {
     }
     if (sql.includes('select i.auth_user_id')) return [{ auth_user_id: id(4), function: state.role, organizer_id: id(8), unit_id: id(1) }];
     if (sql.includes('pg_advisory_xact_lock')) return [];
-    if (sql.includes('public.schema_read')) return [{ result: draftWire({ draft: state.draft }) }];
+    if (sql.includes('public.schema_read')) {
+      if (values[0].unitId !== id(1)) throw Object.assign(Error('scope denied'), { code: '42501' });
+      return [{ result: draftWire({ draft: state.draft }) }];
+    }
     if (sql.includes('public.schema_status')) {
       const saved = state.receipts.get(values[0].commandId);
-      return [{ result: draftWire(saved ? { state: 'completed', ...saved } : { state: 'not_found', draft: null, receipt: null }) }];
+      return [{ result: draftWire(saved ? { state: 'completed', ...saved, receipt: { ...saved.receipt, replayed: true } }
+        : { state: 'not_found', draft: null, receipt: null }) }];
     }
     if (sql.includes('public.schema_command')) {
       const input = values[0];
@@ -107,6 +111,7 @@ const fake = globalThis.__schemaDatumServerTest = {
   },
   async solve(problem) {
     assert.equal(state.inTransaction, false);
+    state.solves++;
     const known = new Set(problem.lessons.map(lesson => lesson.id));
     const placements = state.fixture.placements.filter(p => known.has(p.lesson));
     const unplaced = problem.lessons.filter(lesson => !placements.some(p => p.lesson === lesson.id)).map(lesson => lesson.id);
@@ -119,7 +124,7 @@ const fake = globalThis.__schemaDatumServerTest = {
     if (state.changeDuringDatedValidation && problem.id.startsWith('datum-')) state.sourceChanged = true;
     if (state.engineFailure) throw new SchemaEngineError('schema_engine_unreachable');
     state.competitor?.();
-    const violation = state.violation || state.weeklyViolation && !problem.id.startsWith('datum-');
+    const violation = state.violation || problem.id === state.violationDay || state.weeklyViolation && !problem.id.startsWith('datum-');
     return { violations: violation ? [{ code: 'room_clash', message: `${placements[0].lesson} krockar i provsalen.`, lessons: [placements[0].lesson], resources: ['sal-1'] }] : [], metrics: { studentGapMin: 0, teacherGapMin: 0 } };
   },
 };
@@ -146,15 +151,17 @@ const { POST } = await import('../app/api/schema/datum/route.ts');
 const { POST: provforslag } = await import('../app/api/schema/provforslag/route.ts');
 const { POST: tillampa } = await import('../app/api/schema/provforslag/tillampa/route.ts');
 const { POST: sparaUtkast } = await import('../app/api/schema/utkast/spara/route.ts');
+const { POST: lasUtkast } = await import('../app/api/schema/utkast/las/route.ts');
+const { POST: aktualiseraUtkast } = await import('../app/api/schema/utkast/aktualisera/route.ts');
 const { POST: publicering } = await import('../app/api/schema/publicering/route.ts');
 const { POST: nyttForslag } = await import('../app/api/schema/forslag/route.ts');
 const { POST: sparaNyttForslag } = await import('../app/api/schema/forslag/spara/route.ts');
-const reset = () => { state = { fixture: datumFixture(), role: 'rektor', reads: [], events: [], validations: [], draft: null, receipts: new Map(), provRevision: 1, extraProvs: [] }; };
+const reset = () => { state = { fixture: datumFixture(), role: 'rektor', reads: [], events: [], validations: [], solves: 0, draft: null, receipts: new Map(), provRevision: 1, extraProvs: [] }; };
 const input = () => ({ ...state.fixture.request, contractVersion: SCHEMA_CONTRACT_VERSION, grundFingerprint: state.fixture.f.grundFingerprint,
   placements: state.fixture.placements, datedOverrides: [state.fixture.change()], dates: [] });
 const request = (body = input(), headers = {}) => new Request('http://localhost:5199/api/schema/datum', { method: 'POST', headers: { Origin: 'http://localhost:5199', 'Content-Type': 'application/json', 'X-Context-Epoch': '1', ...headers }, body: JSON.stringify(body) });
 
-async function savedPublicationDraft({ moveLesson = false, version = { id: id(71), status: 'published', versionNo: 1 } } = {}) {
+async function savedPublicationDraft({ moveLesson = false, lockLesson = false, version = { id: id(71), status: 'published', versionNo: 1 } } = {}) {
   reset();
   const { plan, basis, request: proposal } = state.fixture;
   plan.version = version;
@@ -178,11 +185,117 @@ async function savedPublicationDraft({ moveLesson = false, version = { id: id(71
   const { unitId, schoolYear, period, villkor } = proposal;
   const saved = await sparaUtkast(request({ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period, commandId: id(109), draftId: null, expectedRevision: 0,
     name: 'Syntetiskt schema för publicering', basisVillkor: villkor, workingVillkor: villkor, grundFingerprint: underlag.grundFingerprint, placements,
-    locks: [], intentional: [], datedOverrides, activityTypes: [] }));
+    locks: lockLesson ? [placements[0]] : [], intentional: [], datedOverrides, activityTypes: [] }));
   assert.equal(saved.status, 200, await saved.clone().text());
   const { id: draftId, revision, contentHash } = state.draft;
   return { action: 'publish', unitId, schoolYear, period, draftId, revision, contentHash, commandId: id(119), coverageDigest: 'sha256:' + 'a'.repeat(64) };
 }
+
+async function refreshScope() {
+  const version = { id: id(71), status: 'draft', versionNo: 3, contentHash: 'sha256:' + 'b'.repeat(64), basedOnVersionId: id(72), publishedAt: null, publishedByName: null };
+  const { unitId, schoolYear, period, draftId, revision, contentHash } = await savedPublicationDraft({ moveLesson: true, lockLesson: true, version });
+  const scope = { contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period };
+  const plan = state.fixture.plan;
+  plan.version = { ...version, status: 'published', publishedAt: '2026-11-20T12:15:00.000Z', publishedByName: 'Syntetisk rektor' };
+  plan.revision += 1;
+  return { scope, target: { ...scope, draftId, expectedRevision: revision, contentHash, commandId: id(123) }, before: structuredClone(state.draft) };
+}
+
+test('oförändrad publicering kan kontrolleras och knytas till exakt sparat schema, med prov, lås och datumändring', async () => {
+  const { scope, target, before } = await refreshScope();
+  state.prov = provbokning({ datum: '2027-01-27', salId: 'sal-1', vakter: [id(20)] });
+  const read = await (await lasUtkast(request(scope))).json();
+  assert.equal(read.draft.stale, true);
+  assert.equal(read.draft.refreshEligible, true);
+  const checked = { ...target, action: 'preview' };
+  const preview = await aktualiseraUtkast(request(checked));
+  assert.equal(preview.status, 200, await preview.clone().text());
+  assert.equal(parseSchemaDraftRefreshPreviewReply(await preview.json(), checked).ready, true);
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.receipts.has(target.commandId), false);
+
+  const apply = { ...target, action: 'apply' };
+  const applied = await aktualiseraUtkast(request(apply));
+  assert.equal(applied.status, 200, await applied.clone().text());
+  const { draft, receipt } = await verifySchemaDraftRefreshReply(await applied.json(), apply);
+  assert.equal(draft.id, before.id);
+  assert.equal(draft.revision, before.revision + 1);
+  assert.equal(draft.base.basis.status, 'published');
+  for (const key of ['placements', 'locks', 'datedOverrides', 'workingVillkor', 'basisVillkor', 'activityTypes']) assert.deepEqual(draft[key], before.document[key]);
+  assert.equal(draft.source.planRevision, before.document.source.planRevision + 1);
+  assert.equal(receipt.replayed, false);
+  assert.equal(state.solves, 0);
+  assert.ok(state.validations.some(v => v.problem.id.startsWith('datum-2027')));
+  assert.equal(state.provRevision, 1);
+  assert.equal((await (await lasUtkast(request(scope))).json()).draft.stale, false);
+  assert.equal((await verifySchemaDraftRefreshReply(await (await aktualiseraUtkast(request(apply))).json(), apply)).receipt.replayed, true);
+  assert.equal(state.draft.revision, before.revision + 1);
+  assert.equal(state.publication, undefined);
+});
+
+test('aktualisering avvisar fel skola, fel revision och verkligt ändrat planeringsinnehåll', async () => {
+  const { scope, target, before } = await refreshScope();
+  const call = (overrides = {}) => aktualiseraUtkast(request({ ...target, action: 'preview', ...overrides }));
+  assert.equal((await call({ unitId: id(2) })).status, 403);
+  assert.equal((await (await call({ expectedRevision: target.expectedRevision + 1 })).json()).details.reason, 'schema_draft_conflict');
+  state.fixture.plan.rows[0].personId = id(21);
+  assert.equal((await (await call()).json()).details.reason, 'schema_draft_refresh_not_applicable');
+  assert.equal((await (await lasUtkast(request(scope))).json()).draft.refreshEligible, undefined);
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.solves, 0);
+});
+
+test('aktualisering visar krockdatum och originalpass samt stoppar aktivitet mellan kontroll och sparande', async () => {
+  const { target, before } = await refreshScope();
+  state.violationDay = 'datum-2026-11-04';
+  const preview = await aktualiseraUtkast(request({ ...target, action: 'preview' }));
+  assert.equal(preview.status, 409);
+  const { details } = await preview.json();
+  assert.equal(details.reason, 'schema_draft_refresh_conflicts');
+  assert.deepEqual(parseSchemaDraftRefreshConflicts(details.conflicts), [{ date: '2026-11-04', lessonIds: [before.document.datedOverrides[0].lesson] }]);
+  assert.deepEqual(state.draft, before);
+  state.violationDay = undefined;
+  assert.equal((await aktualiseraUtkast(request({ ...target, action: 'preview' }))).status, 200);
+  state.changeDuringDatedValidation = true;
+  const sourceChanged = await aktualiseraUtkast(request({ ...target, action: 'apply' }));
+  assert.equal(sourceChanged.status, 409);
+  assert.equal((await sourceChanged.json()).details.reason, 'schema_draft_source_changed');
+  assert.deepEqual(state.draft, before);
+  state.changeDuringDatedValidation = false;
+  state.sourceChanged = false;
+  state.rejectDraftCommit = true;
+  const changed = await aktualiseraUtkast(request({ ...target, action: 'apply' }));
+  assert.equal(changed.status, 409);
+  assert.equal((await changed.json()).details.reason, 'schema_draft_conflict');
+  assert.deepEqual(state.draft, before);
+});
+
+test('aktualisering flyttar varken fast bokat prov eller kolliderande datumpass och kontrollerar provrevision vid sparande', async () => {
+  const { scope, target, before } = await refreshScope();
+  const moved = before.document.datedOverrides[0];
+  state.prov = provbokning({ datum: moved.date, salId: moved.room, vakter: [id(20)] });
+  const requestInput = { ...target, action: 'preview' };
+  const conflict = await aktualiseraUtkast(request(requestInput));
+  assert.equal(conflict.status, 409);
+  const { details } = await conflict.json();
+  assert.equal(details.reason, 'schema_draft_refresh_conflicts');
+  assert.ok(parseSchemaDraftRefreshConflicts(details.conflicts).some(day => day.date === moved.date && day.lessonIds.includes(moved.lesson)));
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.provRevision, 1);
+  assert.equal(state.solves, 0);
+
+  state.prov = provbokning({ datum: '2027-01-27', salId: 'sal-1', vakter: [id(20)] });
+  state.role = 'administrator';
+  assert.equal((await (await lasUtkast(request(scope))).json()).draft.refreshEligible, false);
+  assert.equal((await aktualiseraUtkast(request(requestInput))).status, 403);
+  state.role = 'rektor';
+  state.competitor = () => { state.provRevision++; state.competitor = null; };
+  const changed = await aktualiseraUtkast(request({ ...target, action: 'apply' }));
+  assert.equal(changed.status, 409, await changed.clone().text());
+  assert.equal((await changed.json()).details.reason, 'schema_draft_source_changed');
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.provRevision, 2);
+});
 
 test('publicering använder bara aktuell sparad revision och exakta Gy25-källor och kan läsas om utan motorkontroll', async () => {
   const publication = await savedPublicationDraft();

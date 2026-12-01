@@ -24,6 +24,8 @@ export type SchemaProvBerakningIndata = {
   vakter: (Vakt & { startsOn?: string; endsOn?: string | null })[];
   lastaPass?: string[];
   tidigasteErsattning?: string;
+  befintligtSchema?: boolean;
+  borttagnaTillfallen?: ReadonlySet<string>;
   validate: (problem: SchemaProblem, placements: SchemaPlacement[]) => Promise<SchemaCheck>;
   onLastVaktHinder?: (bokningId: string, hinder: SchemaLastVaktHinder) => void;
   onKvarvarandeKrock?: (tillfalle: SchemaDatumTillfalle, bokningIds: string[], kod: 'aktivitet_krock' | 'prov_krock_med_undervisning') => void;
@@ -134,7 +136,7 @@ function fordelaProvresurser<T>(urval: Resursurval<T>[], resursId: (resurs: T) =
 
 /** Bokningens tid ligger fast. Förhandsgranskningen räknar provtiden separat och sparar inga ändringar. */
 export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis, datedOverrides, bokningar, salar, vakter, lastaPass = [], tidigasteErsattning,
-  validate, onLastVaktHinder, onKvarvarandeKrock }: SchemaProvBerakningIndata): Promise<SchemaProvBerakningResultat> {
+  befintligtSchema, borttagnaTillfallen, validate, onLastVaktHinder, onKvarvarandeKrock }: SchemaProvBerakningIndata): Promise<SchemaProvBerakningResultat> {
   if (!bokningar.length) return { bokningar: [], bortfall: [], ersattningar: [] };
   const kalender = forslag.time.calendar;
   if (!kalender) throw new SchemaDatumError('schema_datum_calendar_missing');
@@ -146,7 +148,7 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
   const skoldagar = kalender.days.filter(dag => dag.schoolDay && schemaDatumTermTillaten(forslag.period, dag.term) && schemaWeekday(dag.date) < 5);
   const skoldagsdatum = new Set(skoldagar.map(dag => dag.date));
   const prep = schemaDatumUnderlag(plan, underlag, forslag, datedBasis, datedOverrides,
-    forPeriod.filter(b => skoldagsdatum.has(b.datum)).map(b => b.datum), true, 'valdaDatum');
+    forPeriod.filter(b => skoldagsdatum.has(b.datum)).map(b => b.datum), true, 'valdaDatum', borttagnaTillfallen);
   const dagar = new Map(prep.days.map(dag => [dag.date, dag]));
   const refs = new Map(prep.sources.map(kalla => [kalla.lesson, kalla.ref]));
   const undervisningar = new Map(forslag.teachings.map(undervisning => [undervisning.ref, undervisning]));
@@ -201,7 +203,7 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
         onKvarvarandeKrock?.(tillfalle, [bokning.id], 'aktivitet_krock');
         continue;
       }
-      const flyttbar = !overrideNycklar.has(tillfalle.key) && !fastPass.has(tillfalle.lesson.id);
+      const flyttbar = !befintligtSchema && !overrideNycklar.has(tillfalle.key) && !fastPass.has(tillfalle.lesson.id);
       if (!flyttbar && !status.problem.includes('last_pass_krock')) status.problem.push('last_pass_krock');
       const ref = refs.get(tillfalle.lesson.id);
       if (!ref) throw new SchemaDatumError('schema_datum_source_unknown');

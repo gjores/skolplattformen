@@ -12,6 +12,7 @@ import { useSchemaSpara } from './schema/use-spara.ts';
 import { useSchemaUnderlag } from './schema/use-underlag.ts';
 import { Sparstatus } from './schema/sparstatus.tsx';
 import { SchemaPublicering } from './schema/publicering.tsx';
+import { BevaraSchema } from './schema/bevara-schema.tsx';
 import { planningYearLabel } from '@/lib/planning-year-model.ts';
 import { SCHEMA_CONTRACT_VERSION, checkSchemaVillkor, defaultSchemaVillkor, parseSchemaForslag, parseSchemaKontroll, sammaGrund, villkorNyckel, type SchemaForslag, type SchemaForslagLesson, type SchemaForslagRequest,
   SchemaContractError, type SchemaKontroll, type SchemaKontrollRequest, type SchemaKvalitetsval, type SchemaPeriod, type SchemaRegel, type SchemaStatus, type SchemaTerm, type SchemaVillkor, type SchemaViolation } from '@/lib/schema-contract.ts';
@@ -245,6 +246,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const [granskatPass, setGranskatPass] = useState<{ mal: GranskaMal; scope: string; term: SchemaTerm } | null>(null);
   const [jamforOpen, setJamforOpen] = useState(false), jamforId = useId();
   const provforslagPanel = useRef<HTMLElement>(null), provGranskaRetur = useRef<HTMLElement | null>(null);
+  const bevaraSchemaRubrik = useRef<HTMLHeadingElement>(null);
   const fokuseraProvforslag = useRef(false);
   const fokuseraProv = useRef<string | null>(null);
   const granskaFokus = useRef<GranskaMal | null>(null), granskaPassRubrik = useRef<HTMLHeadingElement | null>(null);
@@ -2044,6 +2046,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     undo: kanAngraTomning, disabled: !tomningTillganglig, onClick: () => void andraTomning(kanAngraTomning ? 'undo' : 'clear'),
   } : undefined;
   const sparbesked = <Sparstatus state={sparstatus} name={draftName} disabled={busy || checking || granskarOmrakning || !spara.ready} child={!!fonster} onName={setDraftName} onSave={() => void spara.flush()} onRead={() => void lasServerversion()} onNew={() => void run()}
+    onReview={spara.refreshEligible && !sparstatus.dirty ? () => {
+      valjYta('granska'); requestAnimationFrame(() => bevaraSchemaRubrik.current?.focus());
+    } : undefined}
     tomning={tomning} tomningsknapp={tomningsknapp} tomningsfel={tomningsfel}/>;
   if (fonster && !synk.live) return <section className="valplan-workspace schema-workspace"><FonsterList synk={synk} title={fonsterVyNamn[fonster.view]}/><p className="empty-state">Väntar på huvudfönstret. Inga ändringar kan göras innan kontakten är tillbaka.</p></section>;
   return <section className="valplan-workspace schema-workspace" data-granska-pass={visaSchema && granskaMal ? '' : undefined}>
@@ -2063,7 +2068,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <Ytval yta={yta} onYta={valjYta}/>
-        {visaGranska && forslag && <Button ref={omrakningsknapp} type="button" variant={nyttForslag ? 'outline' : 'default'} className="mx-3 mb-1"
+        {visaGranska && forslag && <Button ref={omrakningsknapp} type="button" variant={nyttForslag || spara.refreshEligible ? 'outline' : 'default'} className="mx-3 mb-1"
           disabled={busy || checking || issues.length > 0 || !spara.ready} onClick={() => void run()}>Räkna om schemat</Button>}
       </div>
     </header>}
@@ -2091,11 +2096,19 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         {underlagLas.error ? <div className="flex flex-wrap items-center gap-3"><output>Det aktuella schemaunderlaget kunde inte läsas.</output><Button type="button" variant="outline" onClick={underlagLas.reload}>Läs underlaget igen</Button></div>
           : aktuelltUnderlag ? <p>{aktuelltUnderlag.basis && `Tjänstefördelning version ${aktuelltUnderlag.basis.versionNo} (${BASIS[aktuelltUnderlag.basis.status] ?? aktuelltUnderlag.basis.status}). `}
             {aktuelltUnderlag.fordelning.length} undervisningar, {aktuelltUnderlag.lessons.length} pass i beräkningsunderlaget.
-            {aktuelltUnderlag.lessons.length > 0 && ' Ta fram ett nytt schemaförslag för att lägga passen.'}</p>
+            {aktuelltUnderlag.lessons.length > 0 && !spara.refreshEligible && ' Ta fram ett nytt schemaförslag för att lägga passen.'}</p>
             : <output className="schema-note">{issues.length ? 'Underlaget läses när felen i villkoren är rättade.' : busy ? 'Tar fram ett nytt underlag…' : 'Läser aktuellt underlag…'}</output>}
       </section>}
       {underlagshinder}
     </>}
+    {!fonster && <BevaraSchema key={`bevara/${unitId}/${schoolYear}/${period}`} scope={{ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period }}
+      target={spara.refreshEligible && spara.draftId && spara.contentHash && !sparstatus.dirty
+        ? { draftId: spara.draftId, expectedRevision: sparstatus.revision, contentHash: spara.contentHash } : null}
+      savedRevision={sparstatus.revision} visible={visaGranska} disabled={busy || checking || granskarOmrakning || !spara.ready} headingRef={bevaraSchemaRubrik}
+      lessonTitle={id => {
+        const lesson = base?.lessons.find(lesson => lesson.id === id);
+        return lesson && [lesson.title, names(lesson.classIds, base?.classes ?? [])].filter(Boolean).join(' · ');
+      }} onBusy={setChecking} onReadDraft={spara.read} onSessionLost={onSessionLost}/>}
     {!fonster && visaGranska && (error || moveError || aktuelltProvhinder || !!diagnosAktuell?.findings.length || (!inaktuelltUnderlag && underlagshinder)) && meddelanden}
     {!fonster && visaGranska && omrakningsvy}
     {!fonster && visaGranska && aktivitetForslag && <DateradAktivitetsgranskning forslag={aktivitetForslag.result} salar={aktivitetsSalar} ansvariga={aktivitetsAnsvariga}

@@ -6,11 +6,11 @@ import type { SchemaProvdagPass, SchemaProvdagProjection } from './schema-provda
 import type { SchemaProvBerakningIndata } from './schema-provberakning.ts';
 import { schemaDagStatus, schemaWeekday } from './schema-vecka.ts';
 
-type Kalla = Pick<SchemaProvBerakningIndata, 'plan' | 'underlag' | 'forslag' | 'datedBasis' | 'datedOverrides' | 'bokningar' | 'salar'>;
+type Kalla = Pick<SchemaProvBerakningIndata, 'plan' | 'underlag' | 'forslag' | 'datedBasis' | 'datedOverrides' | 'bokningar' | 'salar' | 'borttagnaTillfallen'>;
 const eleverFor = (dag: SchemaDatumDagUnderlag, ref: string) => dag.pupilsByGroup.get(dag.groupIdsByRef.get(ref) ?? '') ?? new Set<string>();
 
 /** Samma datumgiltiga elever och resurser som vid motorberäkning. Bara tillfälles- och gruppnycklar lämnar servern. */
-export function schemaProvdagProjektion({ plan, underlag, forslag, datedBasis, datedOverrides, bokningar, salar }: Kalla,
+export function schemaProvdagProjektion({ plan, underlag, forslag, datedBasis, datedOverrides, bokningar, salar, borttagnaTillfallen }: Kalla,
   dates: string[], onKrock?: (tillfalle: SchemaDatumTillfalle, bokningIds: string[]) => void): SchemaProvdagProjection {
   const onska = new Set(dates), calendar = new Map(forslag.time.calendar?.days.map(d => [d.date, d]));
   const perDag = new Map<string, NationellProvbokning[]>();
@@ -28,7 +28,7 @@ export function schemaProvdagProjektion({ plan, underlag, forslag, datedBasis, d
   const matcha = (overrides: SchemaDatumAndring[], dagar: Set<string>, visaDeltagare = false) => {
     const krockar = new Map<string, SchemaProvdagPass>(), elevgrupper = new Map<string, ReadonlySet<string>>();
     if (!dagar.size) return { krockar, elevgrupper };
-    const datum = schemaDatumUnderlag(plan, underlag, forslag, datedBasis, overrides, [...dagar], true, 'valdaDatum');
+    const datum = schemaDatumUnderlag(plan, underlag, forslag, datedBasis, overrides, [...dagar], true, 'valdaDatum', borttagnaTillfallen);
     for (const dag of datum.days) {
       const prov = (perDag.get(dag.date) ?? []).map(b => ({ ...b, elever: eleverFor(dag, b.mal.ref), salId: b.salId === null ? null : salId.get(b.salId) ?? null }))
         .filter(p => p.elever.size > 0);

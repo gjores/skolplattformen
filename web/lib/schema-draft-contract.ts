@@ -29,6 +29,10 @@ export type SchemaDraftSave = SchemaDraftScope & { commandId: string; draftId: s
   intentional: SchemaMedveten[]; datedOverrides: SchemaDraftDatedOverride[]; activityTypes: SchemaAktivitetsTyp[] };
 export type SchemaDraftStatusRequest = SchemaDraftScope & { commandId: string; draftId: string | null };
 export type SchemaDraftResetRequest = SchemaDraftScope & { commandId: string; draftId: string; expectedRevision: number; action: 'clear' | 'undo' };
+export type SchemaDraftRefreshRequest = SchemaDraftScope & { commandId: string; draftId: string; expectedRevision: number; contentHash: string; action: 'preview' | 'apply' };
+export type SchemaDraftRefreshPreviewReply = SchemaDraftScope & { ready: true; draftId: string; revision: number; contentHash: string };
+export type SchemaDraftRefreshConflict = { date: string; lessonIds: string[] };
+export const SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT = 20;
 export type SchemaDraftLessonSource = { lesson: string; ref: string; term: 'ht' | 'vt' | null; ordinal: number };
 export type SchemaDraftSource = { planId: string | null; planRevision: number; calendarVersionId: string | null; calendarVersion: number | null;
   lessonSources: SchemaDraftLessonSource[]; digest: string };
@@ -37,7 +41,7 @@ export type SchemaDraftDocument = { documentVersion: 1; base: SchemaForslag | nu
   datedActivities?: SchemaDateradAktivitet[];
   datedActivityDefinitions?: SchemaDateradAktivitetInput[];
   activityTypes: SchemaAktivitetsTyp[]; control: SchemaKontroll | null; requiresRecalculation: boolean; source: SchemaDraftSource };
-export type SchemaDraft = SchemaDraftDocument & { id: string; name: string; revision: number; savedAt: string; contentHash: string; sourceHash: string; stale: boolean; resetUndoRevision?: number };
+export type SchemaDraft = SchemaDraftDocument & { id: string; name: string; revision: number; savedAt: string; contentHash: string; sourceHash: string; stale: boolean; resetUndoRevision?: number; refreshEligible?: boolean };
 export type SchemaDraftReceipt = { commandId: string; draftId: string; revision: number; requestHash: string; contentHash: string; savedAt: string; replayed: boolean };
 export type SchemaDraftReadReply = SchemaDraftScope & { draft: SchemaDraft | null };
 export type SchemaDraftSaveReply = SchemaDraftScope & { draft: SchemaDraft; receipt: SchemaDraftReceipt };
@@ -175,6 +179,28 @@ export function parseSchemaDraftResetRequest(value: unknown): SchemaDraftResetRe
   if (action !== 'clear' && action !== 'undo') return invalid();
   return { ...scope, commandId: uuid(r.commandId), draftId: uuid(r.draftId), expectedRevision: integer(r.expectedRevision, 1, 2147483646), action };
 }
+export function parseSchemaDraftRefreshRequest(value: unknown): SchemaDraftRefreshRequest {
+  const r = record(value), scope = parseSchemaDraftScope(value, ['commandId', 'draftId', 'expectedRevision', 'contentHash', 'action']);
+  const action = r.action;
+  if (action !== 'preview' && action !== 'apply') return invalid();
+  return { ...scope, commandId: uuid(r.commandId), draftId: uuid(r.draftId), expectedRevision: integer(r.expectedRevision, 1, 2147483646),
+    contentHash: hash(r.contentHash), action };
+}
+export function parseSchemaDraftRefreshPreviewReply(value: unknown, expected: SchemaDraftRefreshRequest): SchemaDraftRefreshPreviewReply {
+  const r = record(value), scope = parseSchemaDraftScope(value, ['ready', 'draftId', 'revision', 'contentHash']);
+  if (scope.unitId !== expected.unitId || scope.schoolYear !== expected.schoolYear || scope.period !== expected.period || r.ready !== true
+    || r.draftId !== expected.draftId || r.revision !== expected.expectedRevision || r.contentHash !== expected.contentHash) return invalid();
+  return { ...scope, ready: true, draftId: expected.draftId, revision: expected.expectedRevision, contentHash: expected.contentHash };
+}
+export function parseSchemaDraftRefreshConflicts(value: unknown): SchemaDraftRefreshConflict[] {
+  return array(value, SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT).map(item => {
+    const r = record(item);
+    keys(r, ['date', 'lessonIds']);
+    const date = text(r.date, 10), instant = new Date(`${date}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(date) || !Number.isFinite(instant.getTime()) || instant.toISOString().slice(0, 10) !== date) return invalid();
+    return { date, lessonIds: array(r.lessonIds, SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT).map(id => text(id, 140)) };
+  });
+}
 const encoder = new TextEncoder();
 const compareUtf8 = (a: string, b: string): number => {
   const left = encoder.encode(a), right = encoder.encode(b);
@@ -259,7 +285,7 @@ export function parseSchemaDraftDocument(value: unknown, scope: Pick<SchemaDraft
 export function parseSchemaDraft(value: unknown, scope: SchemaDraftScope): SchemaDraft {
   const r = record(value);
   const required = ['id', 'name', 'revision', 'savedAt', 'contentHash', 'sourceHash', 'stale', ...DOCUMENT_KEYS];
-  keys(r, [...required, 'resetUndoRevision', 'datedActivities', 'datedActivityDefinitions'], required);
+  keys(r, [...required, 'resetUndoRevision', 'datedActivities', 'datedActivityDefinitions', 'refreshEligible'], required);
   const document = parseSchemaDraftDocument({
     ...Object.fromEntries(DOCUMENT_KEYS.map(k => [k, r[k]])),
     ...(Object.hasOwn(r, 'datedActivities') && { datedActivities: r.datedActivities }),
@@ -267,9 +293,12 @@ export function parseSchemaDraft(value: unknown, scope: SchemaDraftScope): Schem
   }, scope);
   const revision = integer(r.revision, 1, 2147483647), stale = bool(r.stale);
   const resetUndoRevision = Object.hasOwn(r, 'resetUndoRevision') ? integer(r.resetUndoRevision, 1, revision - 1) : undefined;
+  const refreshEligible = Object.hasOwn(r, 'refreshEligible') ? bool(r.refreshEligible) : undefined;
   if (resetUndoRevision !== undefined && (stale || document.base !== null || resetUndoRevision !== revision - 1)) invalid();
+  if (refreshEligible && (!stale || !document.base || document.requiresRecalculation)) invalid();
   return { ...document, id: uuid(r.id), name: text(r.name, 120), revision,
-    savedAt: instant(r.savedAt), contentHash: hash(r.contentHash), sourceHash: hash(r.sourceHash), stale, ...(resetUndoRevision !== undefined && { resetUndoRevision }) };
+    savedAt: instant(r.savedAt), contentHash: hash(r.contentHash), sourceHash: hash(r.sourceHash), stale, ...(resetUndoRevision !== undefined && { resetUndoRevision }),
+    ...(refreshEligible !== undefined && { refreshEligible }) };
 }
 export function parseSchemaDraftReceipt(value: unknown): SchemaDraftReceipt {
   const r = record(value); keys(r, ['commandId', 'draftId', 'revision', 'requestHash', 'contentHash', 'savedAt', 'replayed']);
@@ -319,5 +348,12 @@ export async function verifySchemaDraftResetReply(value: unknown, expected: Sche
   if (reply.receipt.requestHash !== await schemaDraftResetHash(expected) || reply.draft.sourceHash !== reply.draft.source.digest
     || await schemaDraftHash(schemaDraftDocument(reply.draft)) !== reply.draft.contentHash
     || (expected.action === 'clear' ? reply.draft.base !== null : !reply.draft.placements.length)) invalid();
+  return reply;
+}
+export const schemaDraftRefreshHash = (input: SchemaDraftRefreshRequest) => schemaDraftHash(['schema_draft_refresh', input]);
+export async function verifySchemaDraftRefreshReply(value: unknown, expected: SchemaDraftRefreshRequest): Promise<SchemaDraftSaveReply> {
+  const reply = parseSchemaDraftSaveReply(value, expected);
+  if (expected.action !== 'apply' || reply.receipt.requestHash !== await schemaDraftRefreshHash(expected) || reply.draft.sourceHash !== reply.draft.source.digest
+    || await schemaDraftHash(schemaDraftDocument(reply.draft)) !== reply.draft.contentHash) invalid();
   return reply;
 }
