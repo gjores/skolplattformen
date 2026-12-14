@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Schema 2.0 · Fristående exempel</title>
+</head>
+<body>
+<!-- Ikoner från lucide-react.
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<template id="ikon-graduation-cap"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-graduation-cap" aria-hidden="true"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"></path><path d="M22 10v6"></path><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"></path></svg></template>
+<template id="ikon-clipboard-list"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clipboard-list" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="M12 11h4"></path><path d="M12 16h4"></path><path d="M8 11h.01"></path><path d="M8 16h.01"></path></svg></template>
+<template id="ikon-calendar-days"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-days" aria-hidden="true"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path><path d="M8 13h.01"></path><path d="M12 13h.01"></path><path d="M16 13h.01"></path><path d="M8 17h.01"></path><path d="M12 17h.01"></path><path d="M16 17h.01"></path></svg></template>
+<template id="ikon-list-checks"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-checks" aria-hidden="true"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></svg></template>
+<template id="ikon-arrow-right"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></template>
+<template id="ikon-calendar-check"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-check" aria-hidden="true"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path><path d="m9 15 2 2 4-4"></path></svg></template>
+<template id="ikon-circle-check"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-check" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg></template>
+<template id="ikon-door-open"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-door-open" aria-hidden="true"><path d="M11 20H2"></path><path d="M11 4.562v16.157a1 1 0 0 0 1.242.97L19 20V5.562a2 2 0 0 0-1.515-1.94l-4-1A2 2 0 0 0 11 4.561z"></path><path d="M11 4H8a2 2 0 0 0-2 2v14"></path><path d="M14 12h.01"></path><path d="M22 20h-3"></path></svg></template>
+<template id="ikon-eye"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg></template>
+<template id="ikon-rotate-ccw"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rotate-ccw" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg></template>
+<template id="ikon-triangle-alert"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-triangle-alert" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg></template>
+<div id="skola-tva" lang="sv" aria-label="Schema 2.0 med syntetiska exempel">
+  <div class="st-head">
+    <span class="st-brand"><i data-lucide="graduation-cap" aria-hidden="true"></i>skolplattform<span>.</span></span>
+    <span>Nystartsgymnasiet <span class="st-year">· 2026/27</span></span>
+    <span class="st-demo">Exempel · sparas inte</span>
+  </div>
+  <div class="st-shell">
+    <header class="st-top">
+      <nav aria-label="Schema">
+        <button type="button" data-do="prepare"><i data-lucide="clipboard-list" aria-hidden="true"></i>Förbered</button>
+        <button type="button" data-do="work"><i data-lucide="calendar-days" aria-hidden="true"></i>Lägg schema</button>
+        <button type="button" data-do="check"><i data-lucide="list-checks" aria-hidden="true"></i>Granska <span id="st-count"></span></button>
+      </nav>
+      <div id="st-versions"></div>
+    </header>
+    <div id="st-page"></div>
+    <div role="status" aria-live="polite" id="st-announce"></div>
+  </div>
+</div>
+<style>
+body {margin:0}
+#skola-tva {
+  --st-page:light-dark(#f7f8fa,#152237); --st-paper:light-dark(#fff,#202b3b);
+  --st-ink:light-dark(#202b3b,#fff); --st-sub:light-dark(#4f688b,#c8d1df);
+  --st-rule:light-dark(#e3e7ee,#334258); --st-line:light-dark(#cbd2df,#657185);
+  --st-picked:light-dark(#edf0f6,#293b57); --st-blue:#365ce6; --st-link:light-dark(#2d4cc1,#99afff);
+  --st-note:light-dark(#edf1ff,#293b57); --st-fail:light-dark(#b83737,#efc6c6);
+  --st-danger:light-dark(#fbeeee,color-mix(in srgb,#b83737 20%,#202b3b));
+  --st-ok:light-dark(#29704c,#9ccdb0); --st-good:light-dark(#e4f3e9,color-mix(in srgb,#29704c 25%,#202b3b));
+  --st-radius:.65rem; --st-pad:20px; --st-gap:16px;
+  container:skola / inline-size; color-scheme:light dark; font:400 14px/1.5 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums; background:var(--st-page); color:var(--st-ink); overflow-wrap:anywhere; text-align:left;
+}
+#skola-tva * {box-sizing:border-box;min-width:0}
+#skola-tva [hidden] {display:none!important}
+#skola-tva :is(p,h2,h3,h4,ul,li) {padding:0;margin:0;color:inherit;font:inherit;letter-spacing:normal}
+#skola-tva h2 {font-size:21px;font-weight:600;letter-spacing:-.04em;line-height:1.25}
+#skola-tva h3 {font-size:16px;line-height:1.4;font-weight:600;letter-spacing:-.025em}
+#skola-tva strong {font-weight:600}
+#skola-tva button {
+  font:500 14px/1.4 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--st-ink);background:var(--st-paper);min-height:44px;
+  border:1px solid var(--st-line);border-radius:var(--st-radius);padding:8px 12px;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;max-width:100%;
+  overflow-wrap:anywhere;white-space:normal;text-align:center;flex-wrap:wrap;
+}
+#skola-tva button:hover {background:var(--st-picked)}
+#skola-tva button.st-go {background:var(--st-blue);border-color:var(--st-blue);color:#fff}
+#skola-tva button.st-go:hover {background:#2d4cc1}
+#skola-tva button.st-quiet {color:var(--st-link);border-color:transparent;background:transparent;padding-inline:4px}
+#skola-tva button.st-quiet:hover {text-decoration:underline}
+#skola-tva :is(summary,button):focus-visible {outline:3px solid #4469ee;outline-offset:4px}
+#skola-tva svg {width:16px;height:16px;flex-shrink:0;display:inline-block;vertical-align:middle}
+#skola-tva .st-head {background:#152237;color:#c8d1df;display:flex;align-items:center;gap:12px 24px;padding:12px 20px;flex-wrap:wrap}
+#skola-tva .st-brand {display:inline-flex;align-items:center;color:#fff;letter-spacing:-.045em;font-size:18px;font-weight:650}
+#skola-tva .st-brand svg {margin-right:8px;width:23px;height:23px;color:#99afff}
+#skola-tva .st-brand span {color:#99afff}
+#skola-tva .st-demo {font-size:12px;border:1px solid #657185;border-radius:calc(var(--st-radius)*.6);padding:2px 8px}
+#skola-tva .st-shell {border:1px solid var(--st-rule);border-top:0}
+#skola-tva .st-top {display:flex;justify-content:space-between;align-items:center;gap:4px 12px;flex-wrap:wrap;background:var(--st-paper);border-bottom:1px solid var(--st-rule);padding:0 var(--st-gap)}
+#skola-tva nav {display:flex;gap:0 12px;flex-wrap:wrap}
+#skola-tva nav button {border:0;border-bottom:3px solid transparent;padding:8px 6px;min-height:52px;color:var(--st-sub);border-radius:0}
+#skola-tva nav button[aria-current] {color:var(--st-link);border-bottom-color:var(--st-blue)}
+#skola-tva #st-count:not(:empty) {display:inline-flex;align-items:center;justify-content:center;min-width:21px;padding:1px 5px;border-radius:calc(var(--st-radius)*.6);background:var(--st-danger);color:var(--st-fail);font-weight:600;font-size:12px}
+#skola-tva #st-versions {font-size:13px;display:flex;align-items:center;gap:8px 12px;color:var(--st-sub);flex-wrap:wrap}
+#skola-tva #st-page {padding:var(--st-gap)}
+#skola-tva #st-announce {position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+#skola-tva .st-layout {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(280px,1fr);gap:var(--st-gap);align-items:stretch}
+#skola-tva .st-card {background:var(--st-paper);border:1px solid var(--st-rule);border-radius:var(--st-radius);padding:var(--st-pad);display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+#skola-tva .st-row,#skola-tva .st-actions,#skola-tva .st-wide {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+#skola-tva .st-wide {width:100%;justify-content:space-between;gap:12px}
+#skola-tva .st-stack {display:grid;gap:6px;justify-items:start}
+#skola-tva .st-sub {color:var(--st-sub);font-size:13px}
+#skola-tva .st-label {font-size:12px;font-weight:600;letter-spacing:.075em;text-transform:uppercase;color:var(--st-sub)}
+#skola-tva .st-pill {font-weight:500;display:inline-flex;align-items:center;gap:6px;background:var(--st-note);color:var(--st-link);font-size:13px;padding:4px 8px;border-radius:calc(var(--st-radius)*.6)}
+#skola-tva .st-yes {color:var(--st-ok);background:var(--st-good)}
+#skola-tva .st-no {background:var(--st-danger);color:var(--st-fail)}
+#skola-tva .st-seg {display:inline-flex;padding:3px;background:var(--st-page);border:1px solid var(--st-rule);border-radius:var(--st-radius);flex-wrap:wrap;gap:2px}
+#skola-tva .st-seg button {font-size:13px;padding:6px 12px;background:transparent;color:var(--st-sub);border:1px solid transparent;border-radius:calc(var(--st-radius)*.8)}
+#skola-tva .st-seg button[aria-pressed=true] {background:var(--st-picked);color:var(--st-ink);font-weight:600;border-color:var(--st-rule)}
+#skola-tva .st-seg button:hover {color:var(--st-link)}
+#skola-tva .st-plot {width:100%;display:grid;gap:10px}
+#skola-tva .st-axis {display:grid;grid-template-columns:repeat(5,1fr);font-size:12px;color:var(--st-sub);align-items:center}
+#skola-tva .st-axis span {justify-self:center;transform:translateX(-50%)}
+#skola-tva .st-axis span:first-child {justify-self:start;transform:none}
+#skola-tva .st-axis span:last-child {justify-self:end;transform:none;grid-column:5;grid-row:1}
+#skola-tva .st-axis span:nth-child(5) {grid-column:5;grid-row:1;justify-self:start}
+#skola-tva .st-axis span:nth-child(n+2):nth-child(-n+4) {justify-self:start}
+#skola-tva .st-lanes {background:repeating-linear-gradient(to right,var(--st-rule) 0 1px,transparent 1px 20%);position:relative;border-right:1px solid var(--st-rule)}
+#skola-tva .st-lane {padding:8px 0;border-block-start:1px solid var(--st-rule)}
+#skola-tva .st-lane:last-child {border-block-end:1px solid var(--st-rule)}
+#skola-tva .st-pass {padding:10px 12px;border-radius:calc(var(--st-radius)*.8);width:50%;border:1px solid color-mix(in srgb,var(--st-blue) 35%,var(--st-paper));background:var(--st-note);display:grid;gap:3px;position:relative}
+#skola-tva .st-mott {margin-left:3.333333%}
+#skola-tva .st-psy {margin-left:50%}
+#skola-tva .st-pass.st-clash {border:2px solid var(--st-fail);background:var(--st-danger)}
+#skola-tva .st-clash.st-mott {padding-right:7%}
+#skola-tva .st-clash.st-psy {padding-left:7%}
+#skola-tva .st-pass.st-change {background:var(--st-good);border-color:var(--st-ok)}
+#skola-tva .st-clock {font-weight:600;letter-spacing:-.02em}
+#skola-tva .st-stripe {pointer-events:none;position:absolute;inset:0 auto 0 50%;width:3.333333%;background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--st-fail) 28%,transparent) 0 2px,transparent 2px 6px);border-inline:1px dashed var(--st-fail)}
+#skola-tva .st-notice {display:flex;width:100%;align-items:flex-start;gap:8px;padding:12px;border-radius:calc(var(--st-radius)*.8);background:var(--st-note);color:var(--st-link)}
+#skola-tva .st-notice.st-no {color:var(--st-fail);background:var(--st-danger)}
+#skola-tva .st-notice.st-yes {color:var(--st-ok);background:var(--st-good)}
+#skola-tva .st-notice svg {margin-top:3px}
+#skola-tva .st-list {width:100%;display:grid;list-style:none}
+#skola-tva .st-item {display:flex;gap:4px 12px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--st-rule);flex-wrap:wrap}
+#skola-tva .st-item:last-child {padding-bottom:0}
+#skola-tva .st-item>div:first-child {flex:1 1 152px}
+#skola-tva .st-item small {font-size:13px;color:var(--st-sub);display:block;margin-top:3px}
+#skola-tva .st-actions {margin-top:auto}
+#skola-tva .st-yeargrid {display:grid;width:100%;gap:16px}
+#skola-tva .st-cells {display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+#skola-tva .st-cells span {display:flex;align-items:center;justify-content:center;min-height:40px;background:var(--st-note);border:1px solid var(--st-rule);border-radius:calc(var(--st-radius)*.6);font-weight:600}
+#skola-tva .st-cells.st-missing span {background:var(--st-danger);color:var(--st-fail);border:1px dashed var(--st-fail)}
+#skola-tva .st-cells.st-restored span {background:var(--st-good);color:var(--st-ok)}
+#skola-tva .st-cells.st-months span {min-height:0;border:0;background:transparent;font-size:13px;color:var(--st-sub);font-weight:500}
+#skola-tva .st-block {display:grid;gap:8px;width:100%}
+#skola-tva .st-review {color:var(--st-fail);font-weight:600}
+#skola-tva details {width:100%}
+#skola-tva summary {font-weight:500;color:var(--st-link);padding:10px 0;min-height:44px}
+#skola-tva details[open] summary {margin-bottom:4px}
+#skola-tva.st-compact {--st-pad:14px;--st-gap:10px}
+@container skola (max-width:795px) {
+  #skola-tva .st-layout {grid-template-columns:minmax(0,1fr)}
+  #skola-tva #st-page {padding:12px}
+  #skola-tva .st-card {padding:16px;gap:12px}
+  #skola-tva .st-card aside {gap:8px}
+  #skola-tva .st-head {gap:8px 16px}
+}
+@container skola (max-width:628px) {
+  #skola-tva #st-versions {padding:4px 0 10px}
+  #skola-tva .st-top {padding:0 12px;gap:4px}
+  #skola-tva nav {gap:0 6px}
+  #skola-tva nav button {padding:8px 4px;gap:4px;font-size:13px}
+  #skola-tva .st-head {padding:12px 16px;font-size:13px}
+  #skola-tva .st-brand {font-size:16px}
+  #skola-tva .st-plot {gap:6px}
+  #skola-tva .st-cells {gap:4px}
+  #skola-tva .st-axis {font-size:11px}
+}
+@container skola (max-width:490px) {
+  #skola-tva .st-head>span:nth-child(2) {order:3;flex-basis:100%}
+  #skola-tva nav svg {display:none}
+  #skola-tva .st-card {padding:12px}
+  #skola-tva .st-pass {padding:8px;font-size:13px}
+  #skola-tva .st-lane .st-mott.st-clash {padding-right:9%}
+  #skola-tva .st-lane .st-psy.st-clash {padding-left:9%}
+  #skola-tva .st-axis span:nth-child(2),#skola-tva .st-axis span:nth-child(5) {display:none}
+  #skola-tva .st-axis span:nth-child(3) {grid-column:3}
+  #skola-tva .st-axis span:nth-child(4) {grid-column:4}
+  #skola-tva .st-seg button {padding:6px 10px}
+  #skola-tva #st-page {padding:8px}
+  #skola-tva nav {gap:2px}
+}
+</style>
+<script>
+(() => {
+  const root = document.getElementById('skola-tva');
+  const get = id => root.querySelector('#st-' + id);
+  const seed = {page:'work',room:4,tryRoom:2,sva:false,testing:false,live:18,rev:19,showDraft:false,log:[]};
+  const state = {...seed};
+  const look = {compact:false, details:true};
+  const icon = name => '<i aria-hidden="true" data-lucide="' + name + '"></i>';
+  const btn = (key,text,kind='',sym='') => '<button type="button" class="cursor-interaction ' + kind + '" data-do="' + key + '">' + (sym ? icon(sym) : '') + text + '</button>';
+  const go = (key,text,sym='') => btn(key,text,'st-go',sym);
+  const quiet = (key,text) => btn(key,text,'st-quiet');
+  const pill = (text,status='') => '<span class="st-pill '+status+'">'+text+'</span>';
+  const notice = (sym,text,status='') => '<div class="st-notice '+status+'">'+icon(sym)+'<div>'+text+'</div></div>';
+  const item = (name,byline,extra='') => '<li class="st-item"><div><strong>'+name+'</strong>'+(byline?'<small>'+byline+'</small>':'')+'</div>'+extra+'</li>';
+  const list = (...items) => '<ul class="st-list">'+items.join('')+'</ul>';
+  const label = text => '<div class="st-label">'+text+'</div>';
+  const heading = (pre,text) => '<div class="st-stack">'+label(pre)+'<h2>'+text+'</h2></div>';
+  const actions = (...buttons) => '<div class="st-actions">'+buttons.join('')+'</div>';
+  const stack = (...lines) => '<div class="st-stack">'+lines.join('')+'</div>';
+  const wide = (a,b) => '<div class="st-wide">'+a+b+'</div>';
+  const panel = (a,b) => '<div class="st-layout"><section class="st-card">'+a+'</section><aside class="st-card">'+b+'</aside></div>';
+  const sub = text => '<p class="st-sub">'+text+'</p>';
+  const details = (summary,contents) => '<details><summary class="cursor-interaction">'+summary+'</summary>'+contents+'</details>';
+  const outcome = () => state.live > 18;
+  const mode = (key,text,sel) => '<button type="button" class="cursor-interaction" aria-pressed="'+sel+'" data-do="'+key+'">'+text+'</button>';
+  function prepare() {
+    const data = heading('Underlag · VT 2027','Sedan förra genomgången') +
+      list(item('Sal 8 är tillagd','28 platser · allmän sal · '+(state.room===8?'bokad 20 maj':'ledig torsdag 20 maj'),btn('sal','Visa dagen')),
+        item('Tjänstefördelning 3 är publicerad','Samma lärare, grupper och minuter. Tiderna kan ligga kvar.',pill('Kontrollerad','st-yes')),
+        item('BF26 · Svenska som andraspråk','Två elever har bekräftat SvA nivå 1. Uppdraget gäller hela läsåret.',state.sva?pill('17 vårpass','st-yes'):btn('sva','Visa luckan')),
+        item('Provplan och lärartider','Provbokningarna är oförändrade. Alla lärare har svarat.',pill('Genomgånget','st-yes')));
+    const side = stack(pill('Sal 8 · ny resurs'),'<h2>Var kan salen användas?</h2>','<p>MOTT26A har 24 elever och behöver en allmän sal. Gruppen får plats i Sal 8.</p>')+
+      list(item('MOTT26A · 20 maj','14.05–15.20 · '+(outcome()?'Sal 8 gäller':state.room===8?'Sal 8 i utkastet':'Sal 4 kan frigöras utan tidsbyte')),
+        item('Kemi · TE26','Kräver dragskåp. Sal 8 saknar det.'))+
+      actions(outcome()?go('check','Visa publiceringen'):state.room===8?go('work','Visa bokningen'):go('try8','Pröva Sal 8','arrow-right'));
+    return panel(data, side);
+  }
+  function day() {
+    const candidate = !state.showDraft && !!state.tryRoom;
+    const selected = candidate ? state.tryRoom : state.room;
+    const clash = selected===2;
+    const cls = clash?' st-clash':'';
+    const controls = state.tryRoom?'<div role="group" class="st-seg" aria-label="Jämför salplacering">'+
+      mode('draft','Utkast '+state.rev,!candidate)+mode('proposal','Förslag',candidate)+'</div>':
+      pill(outcome()?'Publicerat '+state.live:'Sparat utkast '+state.rev,'st-yes');
+    const plot = '<div class="st-plot"><div class="st-axis" aria-hidden="true">'+
+      ['14.00','14.30','15.00','15.30','16.00','16.30'].map(t=>'<span>'+t+'</span>').join('')+'</div>'+
+      '<div class="st-lanes"><div class="st-lane"><div class="st-pass st-mott'+cls+(selected===8?' st-change':'')+'">'+
+      '<div class="st-clock">14.05–15.20</div><strong>MOTT26A · Sal&nbsp;'+selected+'</strong>'+
+      (look.details?'<div>Aktiviteter och upplevelser</div>':'')+'</div></div>'+
+      '<div class="st-lane"><div class="st-pass st-psy'+cls+'"><div class="st-clock">15.15–16.30</div><strong>SA26A · Sal&nbsp;2</strong>'+
+      (look.details?'<div>Psykologi · datumändrat</div>':'')+'</div></div>'+
+      (clash?'<div class="st-stripe" aria-hidden="true"></div>':'')+'</div></div>';
+    const evidence = clash?notice('triangle-alert','<strong>15.15–15.20</strong> · Båda grupperna har Sal 2 i förslaget.','st-no'):
+      notice('circle-check','<strong>Ingen salskrock.</strong> '+(selected===8?'Sal 4 är fri. Psykologi ligger kvar i Sal 2.':'Grupperna har olika salar.'),'st-yes');
+    const left = wide(heading('Vecka 20 · 2027','Torsdag 20 maj'),controls)+plot+evidence;
+    let right;
+    if(clash) {
+      right=stack(pill('Krock i förslaget','st-no'),'<h2>Frigör Sal 4</h2>','<p>Sal 2 är upptagen de sista fem minuterna. I ditt sparade utkast har MOTT26A fortfarande Sal&nbsp;4.</p>')+
+        list(item('Sal 8 · 28 platser','Ledig hela passet för 24 elever.'),item('Bara den 20 maj','Behåll tiderna och det flyttade psykologipasset.'))+
+        actions(go('try8','Pröva Sal 8','door-open'),quiet('keep','Behåll utkastet'));
+    } else if(candidate) {
+      right = stack(pill('Förslag · inte sparat'),'<h2>Byt sal för MOTT26A</h2>','<p>Sal 4 → Sal 8 den 20 maj. Gruppen ryms och salen är ledig hela passet.</p>')+
+        list(item('1 salbyte','24 elever och 1 lärare berörs.'),item('0 flyttade tider','Samma undervisningsminuter. Övriga datum och lås ligger kvar.'))+
+        actions(go('save','Spara salbytet','check'),quiet('keep','Avbryt'));
+    } else {
+      right = stack(pill(outcome()?'Gäller nu':'Utkast '+state.rev,'st-yes'),'<h2>MOTT26A · Sal '+selected+'</h2>',
+        '<p>'+(outcome()?'Det här är elevernas gällande sal.':selected===8?'Salbytet är sparat. Eleverna ser fortfarande Sal 4 i det publicerade schemat.':'Bokningen fungerar. Vill du frigöra Sal 4 kan du byta sal för en enda torsdag.')+'</p>')+
+        list(item('Psykologi · SA26A','Datumändringen ligger kvar.'),item('Övriga torsdagar','Inga ändringar.'))+
+        actions(selected===4&&!outcome()?go('try8','Pröva Sal 8'):go('check','Till granskningen','arrow-right'),
+          state.tryRoom?quiet('proposal','Visa förslaget'):outcome()?quiet('again','Börja om'):selected===8?quiet('undoSal','Ångra salbytet'):quiet('try2','Pröva Sal 2'));
+    }
+    return panel(left,right);
+  }
+  function check() {
+    const published=outcome();
+    const unresolved=!!state.tryRoom;
+    const diff = state.room===8;
+    const summary=heading(published?'Publicerat · version '+state.live:'Utkast '+state.rev+' jämfört med publicerat 18',
+      published?'Schemat gäller nu':!state.sva?'Två elever tappar alla SvA-pass i vår':diff?'Ett salbyte för eleverna':'Samma schema för eleverna');
+    const saved=list(
+      item('BF26 · SvA nivå 1',state.sva?'17 vårpass per elev. Samma tid som i version 18.':'Från 11 januari försvinner 17 pass per elev.',state.sva?pill('Oförändrat','st-yes'):btn('sva','Visa eleverna')),
+      item('MOTT26A · 20 maj',diff?'Sal 4 → Sal 8 · 24 elever och 1 lärare.':'Sal 4 · samma tid och sal.',btn('sal','Visa dagen')),
+      item('SA26A · Psykologi','Det datumändrade passet ligger kvar i Sal 2.',pill('Oförändrat','st-yes')));
+    let side;
+    if(!state.sva) {
+      side = stack(pill('Stoppar publicering','st-no'),'<h2>Vårens SvA-pass saknas</h2>',
+        '<p>Alla pass i utkastet har en tid. Kontrollen av elevernas studieplaner visar att en hel serie saknas.</p>')+
+        sub('Båda eleverna började i höstas och ska fortsätta under våren.')+actions(go('sva','Granska vårens pass','arrow-right'));
+    } else if(unresolved) {
+      side = stack(pill('Separat förslag'),'<h2>Vill du frigöra Sal 4?</h2>',
+        '<p>Du har ett öppet salförslag som inte ingår i det sparade utkastet.</p>')+actions(go('work','Visa salförslaget'),quiet('drop','Avstå från bytet'));
+    } else if(!diff) {
+      side=stack(pill('Kontrollerat','st-yes'),'<h2>Inget att publicera</h2>','<p>Version 18 innehåller redan samma tillfällen för elever och lärare.</p>')+actions(go('work','Visa 20 maj'),quiet('again','Börja om'));
+    } else {
+      side=stack(pill(published?'Simulerad publicering':'Färdigt för granskning','st-yes'),'<h2>'+(published?'Elevens schema':'Inför publicering')+'</h2>',
+        '<p>Endast MOTT26A byter sal. Inga nya tider eller förlorade ämnespass.</p>')+
+        list(item('Torsdag 20 maj · 14.05–15.20','Aktiviteter och upplevelser · Sal 8, tidigare Sal 4'))+
+        actions(published?go('again','Börja om','rotate-ccw'):go('preview','Förhandsvisa som elev','eye'));
+    }
+    const history=details('Visa versionshistorik',list(...state.log.map(x=>item(x[0],x[1])),
+      item('Utkast 19','Vårens SvA-serie föll bort. Sal 4 låg kvar.'),item('Publicerat 18','Helår · 17 SvA-pass på våren.')));
+    return panel(summary+saved+history,side);
+  }
+  function spring() {
+    const ok=state.testing;
+    const months=['Jan','Feb','Mars','April','Maj'];
+    const cells = (values,css) => '<div class="st-cells '+css+'">'+values.map(v=>'<span>'+v+'</span>').join('')+'</div>';
+    const period = [3,3,4,3,4];
+    const line=(name,exists) => '<div class="st-block">'+wide('<strong>'+name+'</strong>',pill(exists?'17 pass':'0 pass',exists?'st-yes':'st-no'))+cells(exists?period:[0,0,0,0,0],exists?'st-restored':'st-missing')+'</div>';
+    const left=heading('BF26 · Läsåret 2026/27','Svenska som andraspråk · Nivå 1')+
+      '<div class="st-yeargrid">'+cells(months,'st-months')+line('Publicerat 18',true)+line('Utkast '+state.rev,false)+(ok?line('Förslag',true):'')+'</div>'+
+      list(...['Elev 01','Elev 02'].map(name=>item(name+' · BF26','Påbörjad under hösten · ska fortsätta VT 2027',pill(ok?'17 pass igen':'17 → 0 pass',ok?'st-yes':'st-no'))));
+    const side=ok?
+      stack(pill('Förslag · inte sparat'),'<h2>17 lektioner tillbaka</h2>','<p>Onsdagar 09.00–10.00 i Sal 6. Alla 17 datum fungerar för lärare, elever och sal.</p>')+
+        notice('circle-check','Båda eleverna behåller sin studiestart. Övriga pass ligger kvar.','st-yes')+
+        actions(go('saveSeries','Spara 17 tillfällen','check'),quiet('cancelSeries','Avbryt')):
+      stack(pill('Från 11 januari','st-no'),'<h2>En hel serie saknas</h2>','<p>Höstens pass finns kvar. Vårens pass har fallit bort ur utkastet för hela gruppen.</p>')+
+        list(item('Tjänstefördelning 3','Uppdraget gäller hela året.'),item('Tid i publicerat schema','Onsdagar 09.00–10.00 · Sal 6'))+
+        actions(go('testSeries','Pröva tidigare tid','calendar-check'),quiet('check','Tillbaka'));
+    return panel(left,side);
+  }
+  function preview() {
+    return panel(heading('Elev i MOTT26A · torsdag 20 maj','Min eftermiddag')+
+      list(item('12.30–13.30 · Engelska','Sal 5'),item('14.05–15.20 · Aktiviteter och upplevelser','Sal 8 · tidigare Sal 4',pill('Ny sal')),item('15.20 · Skoldagen slutar','Samma sluttid som tidigare.')),
+      stack(pill('Förhandsvisning'),'<h2>Publicera utkast '+state.rev+'?</h2>','<p>24 elever och en lärare får ett salbyte den 20 maj. Resten av läsåret är oförändrat.</p>')+
+      sub('Det här är ett räkneexempel. Ingen får ett meddelande och skolans schema påverkas inte.')+
+      actions(go('publish','Simulera publicering'),quiet('check','Avbryt')));
+  }
+  function draw() {
+    root.classList.toggle('st-compact',look.compact);
+    const current=['sva','preview'].includes(state.page)?'check':state.page;
+    root.querySelectorAll('nav button').forEach(button=>{
+      if(button.dataset.do===current) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+      button.classList.add('cursor-interaction');
+    });
+    get('count').textContent=state.sva?'':'1';
+    get('versions').innerHTML=pill('Publicerat '+state.live,'st-yes')+(outcome()?'':'<span>Utkast '+state.rev+'</span>');
+    get('page').innerHTML=({work:day,check,prepare,sva:spring,preview})[state.page]();
+    root.querySelectorAll('i[data-lucide]').forEach(node => {
+      const svg = document.getElementById('ikon-' + node.dataset.lucide);
+      if (svg) node.replaceWith(svg.content.cloneNode(true));
+    });
+  }
+  function accept(title,description) {
+    state.rev++;
+    state.log=[['Utkast '+state.rev+' · '+title,description],...state.log];
+  }
+  function act(key) {
+    let focus='';
+    if(['work','check','prepare','preview','sva'].includes(key)) {
+      state.page=key;
+      state.testing=false;
+      if(key==='work') state.showDraft=false;
+    }
+    if(key==='sal') {state.page='work';state.showDraft=true;}
+    if(key==='draft'||key==='proposal') {state.showDraft=key==='draft';focus=key;}
+    if(key==='try2'||key==='try8') {
+      state.tryRoom=key==='try2'?2:8;state.showDraft=false;state.page='work';focus=state.tryRoom===8?'save':'try8';
+    }
+    if(key==='keep'||key==='drop') {state.tryRoom=0;state.showDraft=false;}
+    if(key==='save'&&state.tryRoom===8) {
+      state.room=8;state.tryRoom=0;accept('MOTT26A','Sal 4 → Sal 8 den 20 maj. Samma tider.');focus='check';
+    }
+    if(key==='undoSal'&&!outcome()) {state.room=4;accept('Ångrat salbyte','Sal 8 → Sal 4 den 20 maj.');}
+    if(key==='testSeries'||key==='cancelSeries') {state.testing=key==='testSeries';focus=state.testing?'saveSeries':'testSeries';}
+    if(key==='saveSeries'&&state.testing) {
+      state.sva=true;state.testing=false;accept('BF26','Vårens 17 SvA-pass återställda.');state.page='check';
+    }
+    if(key==='publish'&&state.sva&&state.room===8&&!state.tryRoom) {
+      state.live=state.rev;state.page='check';state.log=[['Publicerat '+state.live,'Salbyte för MOTT26A den 20 maj.'],...state.log];
+    }
+    if(key==='again') Object.assign(state,seed);
+    draw();
+    const main=get('page');
+    get('announce').textContent=main.querySelector('h2').textContent+'. '+main.querySelector('aside h2').textContent;
+    const local=focus?main.querySelector('[data-do="'+focus+'"]'):null;
+    const next=local||main.querySelector('.st-go')||root.querySelector('nav [aria-current]');
+    if(next) next.focus({preventScroll:true});
+
+  }
+  root.addEventListener('click',e=>{
+    const target=e.target.closest('button[data-do]');
+    if(target) act(target.dataset.do);
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
