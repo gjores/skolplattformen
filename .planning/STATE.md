@@ -8,7 +8,7 @@ status: in_progress
 stopped_at: "Automatisk studiestart, namngivna uppföljningar och omladdning verifierade isolerat. Ny app och läskontroll installerade på 3012."
 last_updated: "2026-12-14"
 last_activity: 2026-12-14
-last_activity_desc: "Schema 2.0 installerat på 3012 med salbyte, jämförelse av versioner och kontroll av kommande ämnespass. Användarprov återstår."
+last_activity_desc: "Förslag om vägen från varning till åtgärd i hela appen. Berörd provkull och filter kontrollerade på 3012. Schema 2.0 kvar i drift."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
@@ -40,6 +40,8 @@ schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
 user_trial_status: schema2_installed_awaiting_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-14 – Från varning till åtgärd.** [Genomgång och förslag för hela appen](research/FRAN-VARNING-TILL-ATGARD-2026-12-14.md) utgår från en tom klass i Schema. Kontrollerat med rektorsuppdrag i Elevmottagande på 3012. Förslaget beskriver direktväg, återgång, ny kontroll och hur redan befintliga Att göra kan användas. Ingen förändring av produkt, skoldata eller kravstatus.
 
 **2026-12-14 – Schema 2.0 på 3012.** [Planen](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-PLAN.md) och [provresultaten](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-SUMMARY.md) omfattar det fristående exemplet och ordinarie Schema. Förbered visar vilka undervisningar en sal passar för. Ett salbyte kan prövas för ett datum. Granska jämför sparade versioner och visar när elever tappar kommande pass. Inloggad rektor provade rättelse och omladdning i en isolerad skola. Befintliga uppgifter på 3012 bevarades. Användarprov återstår. [Övriga förslag för läsåret](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-FORSLAG.md) har fortsatt förslagsstatus.
 
