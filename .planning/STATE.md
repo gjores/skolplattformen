@@ -6,9 +6,9 @@ current_phase_name: Klassorganisation
 current_plan: "SP-13 studiestart från schema och kontroll vid publicering installerade på 3012."
 status: in_progress
 stopped_at: "Automatisk studiestart, namngivna uppföljningar och omladdning verifierade isolerat. Ny app och läskontroll installerade på 3012."
-last_updated: "2026-12-01"
-last_activity: 2026-12-01
-last_activity_desc: "SP-13 verifierad och installerad på 3012. Befintliga studieplaner och schemaunderlag bevarades."
+last_updated: "2026-12-14"
+last_activity: 2026-12-14
+last_activity_desc: "Schema 2.0 installerat på 3012 med salbyte, jämförelse av versioner och kontroll av kommande ämnespass. Användarprov återstår."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
@@ -30,18 +30,18 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: 437ce2c249a3c00b498b13344eecae7c11d915b9
-schema_candidate_revision: 47a12c1aab6ee0bf2cb7708cef9c1edf8bb8704d
-schema_candidate_status: swedish_groups_app_and_migration_verified_with_synthetic_planning
+schema_runtime_revision: 05eb3795622d2b02e7d3a25abc54d443278df774
+schema_candidate_revision: 52bd6308ab244188a574876d0318cd645b7bd444
+schema_candidate_status: schema2_verified_with_isolated_school
 schema_motor_contract_version: 5
 schema_motor_runtime_revision: c8042c2681538b0e1871b6dad406729988e222b9
-schema_installation_status: swedish_groups_app_and_migration_installed_existing_motor
+schema_installation_status: schema2_installed_3012_through_20261214103000_existing_motor
 schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
-user_trial_status: swedish_groups_installed_awaiting_user_trial
+user_trial_status: schema2_installed_awaiting_user_trial
 milestone_name: milestone
 ---
 
-**2026-12-14 – Schema 2.0, förslag för diskussion.** [Förslaget för hela läsåret](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-FORSLAG.md) beskriver förberedelser, begränsade ändringar och hur skolan upptäcker elever som tappar kommande undervisning. Salbyte, saknad vårserie och publiceringsjämförelse har prövats i en fristående skiss med exempeldata. Ingen ändrad kravstatus eller installation.
+**2026-12-14 – Schema 2.0 på 3012.** [Planen](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-PLAN.md) och [provresultaten](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-SUMMARY.md) omfattar det fristående exemplet och ordinarie Schema. Förbered visar vilka undervisningar en sal passar för. Ett salbyte kan prövas för ett datum. Granska jämför sparade versioner och visar när elever tappar kommande pass. Inloggad rektor provade rättelse och omladdning i en isolerad skola. Befintliga uppgifter på 3012 bevarades. Användarprov återstår. [Övriga förslag för läsåret](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-FORSLAG.md) har fortsatt förslagsstatus.
 
 **2026-12-01 – Behåll schemat efter tjänstepublicering på 3012.** Granska kan kontrollera ett sparat schema efter att samma tjänstefördelning publicerats med oförändrat innehåll. Isolerat rektorsprov sparade en ny revision med bevarade tider, salar, lås och datumändringar. En kontroll av det befintliga helårsutkastet i version 52 passerade. [Resultat](phases/05.2-schemamodul/05.2-SM-OMRAKNING-SUMMARY.md#behåll-schemat-när-tjänstefördelningen-publiceras)
 
