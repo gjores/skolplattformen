@@ -41,6 +41,8 @@ user_trial_status: swedish_groups_installed_awaiting_user_trial
 milestone_name: milestone
 ---
 
+**2026-12-14 – Schema 2.0, förslag för diskussion.** [Förslaget för hela läsåret](phases/05.2-schemamodul/05.2-SM-SCHEMA-2-FORSLAG.md) beskriver förberedelser, begränsade ändringar och hur skolan upptäcker elever som tappar kommande undervisning. Salbyte, saknad vårserie och publiceringsjämförelse har prövats i en fristående skiss med exempeldata. Ingen ändrad kravstatus eller installation.
+
 **2026-12-01 – Behåll schemat efter tjänstepublicering på 3012.** Granska kan kontrollera ett sparat schema efter att samma tjänstefördelning publicerats med oförändrat innehåll. Isolerat rektorsprov sparade en ny revision med bevarade tider, salar, lås och datumändringar. En kontroll av det befintliga helårsutkastet i version 52 passerade. [Resultat](phases/05.2-schemamodul/05.2-SM-OMRAKNING-SUMMARY.md#behåll-schemat-när-tjänstefördelningen-publiceras)
 
 **2026-12-01 – Publiceringsbesked för tjänstefördelning på 3012.** Granska namnger den opublicerade tjänstefördelning som ligger till grund för schemat och öppnar rätt publiceringspanel. Inloggat prov med syntetiskt underlag verifierade länken och omläsningen. Installationen bevarade version 52 och schemamotorn. [Verifiering av publiceringsbeskedet](phases/05.3-klassorganisation/05.3-SP-13-SUMMARY.md#besked-om-opublicerad-tjänstefördelning)
