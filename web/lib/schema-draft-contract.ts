@@ -173,6 +173,11 @@ export function parseSchemaDraftStatusRequest(value: unknown): SchemaDraftStatus
   const r = record(value), scope = parseSchemaDraftScope(value, ['commandId', 'draftId']);
   return { ...scope, commandId: uuid(r.commandId), draftId: r.draftId === null ? null : uuid(r.draftId) };
 }
+export function parseSchemaHistoryRequest(value: unknown) {
+  const r = record(value), scope = parseSchemaDraftScope(value, ['draftId', 'expectedRevision', 'compareRevision']);
+  const expectedRevision = integer(r.expectedRevision, 1, 2147483647);
+  return { ...scope, expectedRevision, draftId: uuid(r.draftId), compareRevision: integer(r.compareRevision, 0, expectedRevision - 1) };
+}
 export function parseSchemaDraftResetRequest(value: unknown): SchemaDraftResetRequest {
   const r = record(value), scope = parseSchemaDraftScope(value, ['commandId', 'draftId', 'expectedRevision', 'action']);
   const action = r.action;

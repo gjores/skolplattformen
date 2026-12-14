@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { api, ApiError } from '@/lib/server-client.ts';
@@ -64,14 +64,40 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
   const [draft, setDraft] = useState<Draft | null>(null), [on, setOn] = useState(today), [adding, setAdding] = useState<string | null>(null), [courseFilter, setCourseFilter] = useState('');
   const [pickedPupils, setPickedPupils] = useState<string[]>([]);
   const [swedishOrganization, setSwedishOrganization] = useState<{ groupId?: string; trigger: HTMLButtonElement } | null>(null);
+  const [fromSchedule] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('fran') !== 'schemakontroll' || query.get('vy') !== 'undervisningsgrupper'
+      || query.get('planeringsskola') !== unitId || query.get('planeringslasar') !== String(schoolYear)) return null;
+    return { groupId: query.get('grupp'), date: query.get('datum') };
+  });
+  const scheduleGroup = useRef<HTMLHeadingElement>(null);
+  const focusGroup = data?.groups.find(g => g.active && g.id === fromSchedule?.groupId);
+  useEffect(() => {
+    if (!focusGroup?.id) return;
+    const frame = requestAnimationFrame(() => {
+      scheduleGroup.current?.focus({ preventScroll: true });
+      scheduleGroup.current?.scrollIntoView({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusGroup?.id]);
   useUnsavedChanges(`study-groups-${unitId}-${schoolYear}`, busy || pending !== null || draft !== null || pickedPupils.length > 0);
   const scope = useMemo(() => ({ unitId, schoolYear }), [unitId, schoolYear]);
   const failedRead = useEffectEvent((caught: unknown) => { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); });
   useEffect(() => {
     const controller = new AbortController();
-    api.post('/api/undervisningsgrupper/lasa', scope, controller.signal).then(value => { setData(parseStudyGroupRead(value, scope)); setLoadError(false); }).catch(caught => { if (!controller.signal.aborted) failedRead(caught); });
+    api.post('/api/undervisningsgrupper/lasa', scope, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      const read = parseStudyGroupRead(value, scope);
+      const group = read.groups.find(g => g.active && g.id === fromSchedule?.groupId);
+      const date = fromSchedule?.date;
+      if (group && date && /^\d{4}-\d{2}-\d{2}$/u.test(date) && date >= group.startsOn && date <= group.endsOn
+        && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date) setOn(date);
+      setData(read);
+      setLoadError(false);
+    }).catch(caught => { if (!controller.signal.aborted) failedRead(caught); });
     return () => controller.abort();
-  }, [scope]);
+  }, [scope, fromSchedule]);
   async function refresh() { setError(null); setPending(null); try { setData(parseStudyGroupRead(await api.post('/api/undervisningsgrupper/lasa', scope), scope)); setLoadError(false); } catch (caught) { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); } }
   const command = (action: StudyGroupPayload['action'], payload: unknown) => parseStudyGroupCommand({ contractVersion: 'study_group_v1', commandId: crypto.randomUUID(), action, ...scope, payload });
   /** The same command id is resent after a lost answer, so the database replays instead of acting twice. */
@@ -153,6 +179,7 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
     {loadError && <div className="valplan-alert" role="alert"><p>Grupperna kunde inte hämtas.</p><Button variant="outline" onClick={() => void refresh()}>Försök igen</Button></div>}
     {!data && !loadError && <p className="valplan-muted">Hämtar grupper…</p>}
     {data && <>
+      {fromSchedule && !focusGroup && <p className="validation-warning">Gruppen från schemakontrollen finns inte längre i det aktuella underlaget. Kontrollera grupperna och läs in schemat igen.</p>}
       <div className="valplan-card">
         <div className="valplan-open">
           <div className="protected-date-field"><label htmlFor={`${heading}-on`}>Ändringar gäller från</label><DatePicker id={`${heading}-on`} value={on} disabled={busy} onValueChange={setOn}/></div>
@@ -191,7 +218,9 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
           const alreadyPlaced = adding === g.id ? new Set(data.memberships.filter(m => relatedGroups.includes(m.groupId) && current(m)).map(m => m.pupilId)) : null;
           const eligible = alreadyPlaced ? data.pupils.filter(p => !alreadyPlaced.has(p.id) && (!g.svenska || p.classIds.some(id => g.classIds.includes(id)))) : [];
           return <article key={g.id} className="valplan-group">
-          <header><h3>{g.name}</h3><small>{g.startsOn} – {g.endsOn} · HT {formatTimplanMinutes(g.minutesHt) || '0'} · VT {formatTimplanMinutes(g.minutesVt) || '0'} h{g.classIds.length ? ` · ${classNames(g.classIds)}` : ''}</small>
+          <header><h3 ref={g.id === focusGroup?.id ? scheduleGroup : undefined} tabIndex={g.id === focusGroup?.id ? -1 : undefined}>{g.name}</h3>
+            {g.id === focusGroup?.id && <span className="status-badge">Från schemakontrollen · Ändringar gäller från {on}</span>}
+            <small>{g.startsOn} – {g.endsOn} · HT {formatTimplanMinutes(g.minutesHt) || '0'} · VT {formatTimplanMinutes(g.minutesVt) || '0'} h{g.classIds.length ? ` · ${classNames(g.classIds)}` : ''}</small>
             {g.svenska ? <small>{forecast != null && `Prognos ${forecast} · `}{placed} placerade{forecast != null && placed > forecast ? ' · Över prognosen' : ''}</small> : <small>{members.length} elever</small>}
           </header>
           {members.length ? <ul>{members.map(m => <li key={m.id}><span><strong>{pupilName(m.pupilId)}</strong><small>{SOURCE[m.source]}{m.endsOn < g.endsOn ? ` · till ${m.endsOn}` : ''}</small></span><div className="valplan-actions">

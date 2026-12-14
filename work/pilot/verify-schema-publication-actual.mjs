@@ -140,7 +140,15 @@ export async function verifySchemaPublicationActual({ out, runtimeFactory }) {
     assert.equal(written.status, 200, JSON.stringify(written.body));
     const { publication, coverage: publishedCoverage } = parseSchemaPublicationReply(written.body, publish);
     assert.ok(publication);
-    assert.deepEqual(publishedCoverage, coverage);
+    assert.ok(coverage.continuity, 'Kontrollen mot tidigare publiceringar måste vara genomförd.');
+    assert.deepEqual(coverage.continuity.compared, []);
+    assert.deepEqual(coverage.continuity.losses, []);
+    assert.ok(publishedCoverage);
+    assert.match(publishedCoverage.digest, /^sha256:[0-9a-f]{64}$/u);
+    // Granskningsavtrycket binder även tidigare publiceringar. Kvittot gäller den nya publiceringen.
+    const { continuity: _comparison, digest: _previewDigest, ...reviewedStudyPlan } = coverage;
+    const { digest: _resultDigest, ...publishedStudyPlan } = publishedCoverage;
+    assert.deepEqual(publishedStudyPlan, reviewedStudyPlan);
     const retry = await post(publicationPath, publish);
     assert.deepEqual(retry.body, written.body);
     assert.deepEqual((await post(publicationPath, statusRequest, 'admin')).body, written.body);

@@ -26,7 +26,7 @@ const examId = '52a10000-0000-4000-8000-000000000090';
 const sal = { id: 'sal-1', name: 'Provsalen' }, vakt = { ref: '52a10000-0000-4000-8000-000000000091', name: 'Provlärare Ada' };
 const granskning = (page: Page) => page.getByRole('region', { name: 'Granska nytt schemaförslag', exact: true });
 
-async function setup(page: Page, server: SchemaDraftTestServer, medKrock = false) {
+async function setup(page: Page, server: SchemaDraftTestServer, medKrock: boolean | 'sal' = false) {
   const { draft } = await schemaTestDraft(parseSchemaDraftSave({ ...scope, commandId: crypto.randomUUID(), draftId: null, expectedRevision: 0,
     name: 'Sparat schema', basisVillkor: base.villkor, workingVillkor: base.villkor, grundFingerprint: base.grundFingerprint,
     placements: [placements.find(p => p.lesson === lessonId)!], locks: [], intentional: [], datedOverrides: [], activityTypes: [] }), base);
@@ -59,6 +59,22 @@ async function setup(page: Page, server: SchemaDraftTestServer, medKrock = false
     const request = route.request().postDataJSON();
     expect(request).toMatchObject({ planeraProv: true, unitId: scope.unitId, schoolYear: scope.schoolYear, period: scope.period });
     calculations++;
+    if (medKrock === 'sal') {
+      expect(request.jamforSalar).toBe(true);
+      const rooms = [{ id: 'sal-2', name: 'Sal 2' }, { id: 'sal-8', name: 'Sal 8' }];
+      const lessons = base.lessons.map(l => l.id === lessonId || l.id === 'pass-1' ? { ...l, roomIds: rooms.map(s => s.id) } : l);
+      return route.fulfill({ headers, json: { ...base, rooms, lessons, villkor: request.villkor,
+        saljamforelse: { fran: 'sal-2', hinder: { bookings: 1, resourceIssues: 0, remainingMinutes: 0, dateIssues: 1,
+          datumkonflikter: [{ datum: targetDate, kod: 'room_clash', meddelande: 'Sal 2 är dubbelbokad.', bokningIds: [], pass: [
+            { id: lessonId, titel: exemplar.title, deltagarnamn: klass.name, datum: targetDate, originalDatum: originalDate,
+              tillfallesId: lessonId + '@' + originalDate, startMin: 900, slutMin: 975 },
+            { id: 'pass-1', titel: 'Svenska', deltagarnamn: 'BF26', datum: targetDate, originalDatum: targetDate,
+              tillfallesId: 'pass-1@' + targetDate, startMin: 970, slutMin: 1040 },
+          ] }] },
+        alternativ: [{ ...plan, draftId: draft.id, expectedRevision: draft.revision, bookings: 1, moveCount: 1, replacedMinutes: durationMin,
+          salbyte: { fran: 'sal-2', till: { ...replacement, room: 'sal-8' } }, bevaradeDatum: [] }] },
+      } });
+    }
     if (medKrock) return route.fulfill({ status: 409, headers, json: { code: 'conflict', details: {
       reason: 'schema_nytt_prov_unresolved', bookings: 1, resourceIssues: 0, remainingMinutes: 0, dateIssues: 1,
       grundschema: { antalPass: 1, placerade: 1, pass: [{ id: lessonId, titel: exemplar.title, deltagarnamn: klass.name, dag: 4, startMin: 540, slutMin: 615 }] },
@@ -78,11 +94,12 @@ async function setup(page: Page, server: SchemaDraftTestServer, medKrock = false
   });
   await page.route('**/api/schema/forslag/spara', async route => {
     const request = parseSchemaNyttProvSave(route.request().postDataJSON());
-    expect(request.prov).toEqual(plan);
+    expect(request.prov).toEqual(medKrock === 'sal' ? { ...plan, salbyte: { fran: 'sal-2', till: { ...replacement, room: 'sal-8' } } } : plan);
     expect(request.save).toMatchObject({ ...scope, name: draft.name, draftId: draft.id, expectedRevision: draft.revision, placements, datedOverrides: [] });
     combinedSaves.push(request);
     await hallSparande;
-    const stored = await schemaTestDraft({ ...request.save, datedOverrides: [replacement] }, base, null, draft);
+    const stored = await schemaTestDraft({ ...request.save, datedOverrides: [request.prov.salbyte?.till ?? replacement] },
+      medKrock === 'sal' ? { ...base, rooms: [{ id: 'sal-2', name: 'Sal 2' }, { id: 'sal-8', name: 'Sal 8' }] } : base, null, draft);
     server.drafts.set(key, stored.draft);
     bokning.salId = sal.id; bokning.vakter = [vakt.ref]; revision++;
     return route.fulfill({ headers, json: { ...scope, draftId: draft.id, commandId: request.save.commandId, revision: stored.draft.revision } });
@@ -95,7 +112,7 @@ async function setup(page: Page, server: SchemaDraftTestServer, medKrock = false
   await page.getByRole('button', { name: 'Räkna om schemat', exact: true }).click();
   const panel = granskning(page);
   if (!medKrock) await expect(panel).toContainText('1 nationella prov ingår. 75 minuter undervisning');
-  expect(calculations).toBe(1);
+  await expect.poll(() => calculations).toBe(1);
   return { draft, panel, bokning, combinedSaves, separateExamSaves, provrevision: () => revision, antalBerakningar: () => calculations, slappSparande };
 }
 
@@ -159,4 +176,36 @@ test('Det berörda tillfället visas rött i det stoppade schemaförslaget', asy
   expect(server.drafts.get(key)).toEqual(state.draft);
   expect(state.combinedSaves).toHaveLength(0);
   expect(state.separateExamSaves).toHaveLength(0);
+});
+
+test('en enda salskrock går att pröva, jämföra och spara utan ny veckoberäkning', async ({ page, schemaDraftServer: server }) => {
+  const state = await setup(page, server, 'sal');
+  await page.getByRole('button', { name: 'Pröva salbyte', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Förhandsgranskning av schemaförslaget', exact: true });
+  await expect(dialog).toContainText('Sal 2 är dubbelbokad 16:10–16:15 (5 minuter)');
+  await expect(dialog.locator('[data-provkonflikt-tillfalle]')).toHaveCount(2);
+  await dialog.getByRole('button', { name: /Pröva Sal 8/ }).click();
+  await expect(dialog).toContainText('Sal 2 → Sal 8');
+  await expect(dialog).toContainText('15:00–16:15');
+  await dialog.getByRole('button', { name: 'Granska förslaget med salbytet' }).click();
+  await expect(state.panel).toContainText('Sal 2 → Sal 8');
+  expect(state.antalBerakningar()).toBe(1);
+  expect(state.combinedSaves).toHaveLength(0);
+  expect(server.drafts.get(key)).toEqual(state.draft);
+  state.slappSparande();
+  await state.panel.getByRole('button', { name: 'Använd förslaget', exact: true }).click();
+  await expect(state.panel).toHaveCount(0);
+  await expect(page.getByText('Sparat på servern', { exact: true })).toBeVisible();
+  expect(state.antalBerakningar()).toBe(1);
+  expect(state.combinedSaves).toHaveLength(1);
+  expect(server.drafts.get(key)).toMatchObject({ datedOverrides: [{ ...replacement, room: 'sal-8' }] });
+});
+
+test('en föreslagen salskrock kan avvisas innan granskningen', async ({ page, schemaDraftServer: server }) => {
+  const state = await setup(page, server, 'sal');
+  await page.getByRole('button', { name: 'Behåll nuvarande schema', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pröva salbyte' })).toHaveCount(0);
+  expect(server.drafts.get(key)).toEqual(state.draft);
+  expect(state.combinedSaves).toHaveLength(0);
+  expect(server.saves).toHaveLength(0);
 });

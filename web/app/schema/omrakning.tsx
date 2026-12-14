@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { SchemaForslag, SchemaForslagLesson, SchemaKontroll, SchemaKvalitetsrad } from '@/lib/schema-contract.ts';
 import type { SchemaNyttProvPlanering } from '@/lib/schema-nytt-prov.ts';
+import { schemaDateText } from '@/lib/schema-vecka.ts';
 import type { SchemaOmrakning } from '@/lib/schema-omrakning.ts';
 import { PERIOD, clock, dayName, names } from './delat';
 import { Kvalitetsjamforelse } from './kvalitet.tsx';
@@ -14,7 +15,7 @@ function placering(pass: SchemaForslagLesson | null, sal: string | null) {
   return `${dayName(pass.day)} ${clock(pass.startMin)}–${clock(pass.startMin + pass.durationMin)} · ${sal ?? (pass.roomId ? 'Sal saknas i underlaget' : 'Ingen sal')}`;
 }
 
-export function Omrakningsgranskning({ fore, efter, foreKontroll, kontroll, andringar, passregler, avvikelsemarkeringar, provbesked, provundervisning, stale, saving, error, datumproblem, datumavvikelser, aktivitet, aktivitetProblem, onApply, onKeep, onRetry, retryLabel }: {
+export function Omrakningsgranskning({ fore, efter, foreKontroll, kontroll, andringar, passregler, avvikelsemarkeringar, provbesked, provundervisning, salbyte, stale, saving, error, datumproblem, datumavvikelser, aktivitet, aktivitetProblem, onApply, onKeep, onRetry, retryLabel }: {
   fore: SchemaForslag | null;
   efter: SchemaForslag;
   foreKontroll: SchemaKontroll | null;
@@ -24,6 +25,7 @@ export function Omrakningsgranskning({ fore, efter, foreKontroll, kontroll, andr
   avvikelsemarkeringar: number;
   provbesked?: string;
   provundervisning?: SchemaNyttProvPlanering['undervisning'];
+  salbyte?: SchemaNyttProvPlanering['salbyte'];
   stale: boolean;
   saving: boolean;
   error?: string;
@@ -42,9 +44,15 @@ export function Omrakningsgranskning({ fore, efter, foreKontroll, kontroll, andr
   const blirUtanSal = efter.lessons.filter(l => l.day !== null && l.roomIds.length > 0 && !l.roomId).length;
   const timplan = kontroll.teachings.filter(t => t.deviation !== null).length;
   const tid = andringar.pass.filter(p => p.tidAndrad).length, sal = andringar.pass.filter(p => p.salAndrad).length;
+  const andrat = salbyte?.till, namn = (id: string | null) => efter.rooms.find(s => s.id === id)?.name;
   return <section data-schema-omrakning className="schema-list min-w-0 space-y-3 border border-border bg-card p-4" aria-labelledby={id} aria-busy={saving}>
     <h2 id={id} ref={heading} tabIndex={-1} className="section-heading">Granska nytt schemaförslag</h2>
     <p>Ditt sparade schema ligger kvar tills du väljer <strong>Använd förslaget</strong>.</p>
+    {salbyte && andrat && <section className="space-y-1 rounded-lg border border-border bg-muted p-3">
+      <h3 className="font-semibold">Salbyte i förslaget · {schemaDateText(andrat.date)}</h3>
+      <p>{efter.lessons.find(l => l.id === andrat.lesson)?.title} · {clock(andrat.startMin)}–{clock(andrat.startMin + andrat.durationMin)} · {namn(salbyte.fran)} → {namn(andrat.room)}</p>
+      <p>Salbytet löser krocken för detta tillfälle. Du sparar hela det nya förslaget, inklusive ändringarna nedan. Publicerat schema ligger kvar.</p>
+    </section>}
     {provbesked && <p>{provbesked}</p>}
     {!!provundervisning?.length && <details className="rounded-lg border border-border p-3">
       <summary className="cursor-pointer font-medium">Undervisning som ersätts efter nationella prov</summary>
@@ -84,7 +92,9 @@ export function Omrakningsgranskning({ fore, efter, foreKontroll, kontroll, andr
     {andringar.datum.length > 0 && <details open className="rounded-lg border border-border p-3"><summary className="cursor-pointer font-medium">Datumändringar ({andringar.datum.length})</summary>
       <ul className="mt-2 divide-y divide-border">{andringar.datum.map(rad => <li className="py-2" key={`${rad.fore.lesson}/${rad.fore.originalDate}`}>
         <strong>{rad.titel}</strong> · {rad.fore.originalDate} → {rad.fore.date} {clock(rad.fore.startMin)}{rad.foreSal && ` · ${rad.foreSal}`}
-        <p className="schema-note">{rad.status === 'bevarad' ? 'Följer med.' : rad.status === 'sal-saknas' ? 'Tiden följer med och behöver en ny sal.' : 'Följer inte med.'} {rad.orsak}</p>
+        <p className="schema-note">{andrat && rad.efter?.lesson === andrat.lesson && rad.efter.originalDate === andrat.originalDate
+          ? `Tiden följer med. Ny sal blir ${namn(andrat.room)}.`
+          : rad.status === 'bevarad' ? 'Följer med.' : rad.status === 'sal-saknas' ? 'Tiden följer med och behöver en ny sal.' : 'Följer inte med.'} {rad.orsak}</p>
       </li>)}</ul>
       {datumavvikelser > 0 && <p className="schema-note">{datumavvikelser} avvikelser på de ändrade datumen behöver följas upp i kalendern.</p>}
     </details>}

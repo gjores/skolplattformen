@@ -611,7 +611,7 @@ export async function verifyIndividualStudyPlanSql(out) {
   let stage = 'bootstrap';
   try {
     const migrations = migrationFiles().filter(name => name.includes('_individual_study_plan')
-      || name.startsWith('20261201101000_') || name.startsWith('20261201102000_'));
+      || name.startsWith('20261201101000_') || name.startsWith('20261201102000_') || name.startsWith('20261214100000_'));
     assert.ok(migrations.includes('20261120110000_individual_study_plans.sql'), 'expected SP-02 migration present');
     assert.ok(migrations.includes('20261120111000_individual_study_plan_impact.sql'), 'expected SP-05 migration present');
     assert.ok(migrations.includes('20261121120000_individual_study_plan_class.sql'), 'expected SP-09 migration present');
@@ -1078,7 +1078,10 @@ async function verifyScheduleStart({ db, f, pupil, read, send, check }) {
   }
   const publish = (role, data) => db.begin(async tx => {
     await setActor(tx, f, role);
-    return (await tx`select public.schema_publication(${tx.json(data)}) r`)[0].r.publication;
+    const { unitId, schoolYear, period, draftId, revision, tracks } = data;
+    const [{ digest }] = await tx`select public.schema_publication_coverage_preview(
+      ${tx.json({ unitId, schoolYear, period, draftId, revision, tracks })})->>'digest' as digest`;
+    return (await tx`select public.schema_publication(${tx.json({ ...data, coverageDigest: digest })}) r`)[0].r.publication;
   });
   await draftRevision(1);
   const intent = publication(1);

@@ -6,6 +6,7 @@ import { parseSchemaPublicationReply, type SchemaPublication, type SchemaPublica
 import { api, ApiError } from '@/lib/server-client.ts';
 import { useRequestConfirm } from '@/lib/unsaved-changes.tsx';
 import MfaStepUpNotice from '../mfa-step-up';
+import { AterstaendePass, type PreviewPrevious } from './aterstaende-pass';
 
 type Saved = { draftId: string; revision: number; contentHash: string };
 type Command = Extract<SchemaPublicationRequest, { action: 'publish' }>;
@@ -17,6 +18,7 @@ const gapLabels = { no_published_lesson: 'Saknar publicerat ämnespass', ambiguo
 const conflictMessages: Record<string, string> = {
   schema_publication_not_ready: 'Schemat behöver vara komplett och kontrollerat med aktuellt underlag före publicering.',
   schema_publication_coverage_changed: 'Elevunderlaget har ändrats sedan kontrollen. Granska studiestarter igen före publicering.',
+  schema_publication_continuity_blocked: 'Publiceringen är stoppad. Minst en elev förlorar alla återstående ämnespass. Granska schemat igen för att se vilka elever som berörs.',
   schema_publication_coverage_too_large: 'Uppföljningen är för stor för att visas i ett steg. Välj en termin och kontrollera den separat.',
 };
 const endpoint = '/api/schema/publicering';
@@ -26,7 +28,7 @@ function Coverage({ report }: { report: SchemaPublicationCoverage }) {
   const [page, setPage] = useState(0);
   const from = page * pupilsPerPage;
   const shown = report.pupils.slice(from, from + pupilsPerPage);
-  if (!report.pupils.length) return <p>{report.pupilsChecked ? `Inga luckor hittades bland ${report.pupilsChecked} granskade elever.` : 'Inga elever med nationell Gy25-studieväg hittades i perioden.'}</p>;
+  if (!report.pupils.length) return report.continuity?.losses.length ? null : <p>{report.pupilsChecked ? `Inga luckor hittades bland ${report.pupilsChecked} granskade elever.` : 'Inga elever med nationell Gy25-studieväg hittades i perioden.'}</p>;
   return <div className="grid min-w-0 gap-3">
     <p className="font-medium text-warning-foreground">{report.pupils.length} av {report.pupilsChecked} granskade elever behöver följas upp.</p>
     <ul className="flex flex-wrap gap-2 text-sm" aria-label="Typ av uppföljning">
@@ -53,9 +55,10 @@ function Coverage({ report }: { report: SchemaPublicationCoverage }) {
   </div>;
 }
 
-export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDraft, onSessionLost }: {
+export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDraft, onSessionLost, onPublished, onPreviewPrevious }: {
   scope: SchemaPublicationScope; saved: Saved | null; canPublish: boolean; disabled: boolean;
   onReadDraft: () => void; onSessionLost: () => void;
+  onPublished?: () => void; onPreviewPrevious?: PreviewPrevious;
 }) {
   const heading = useId();
   const confirm = useRequestConfirm();
@@ -86,7 +89,7 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDr
       const reply = parseSchemaPublicationReply(await api.post<unknown>(endpoint, input, controller.signal), input);
       if (controller.signal.aborted) return;
       if (input.action === 'preview') {
-        if (!reply.coverage) throw new Error('Missing coverage review');
+        if (!reply.coverage?.continuity) throw new Error('Missing coverage review');
         setReview({ input, coverage: reply.coverage });
         requestAnimationFrame(() => reviewHeading.current?.focus());
       } else {
@@ -95,6 +98,7 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDr
         setPublishedCoverage(reply.coverage ?? null);
         setLoaded(true);
         setReview(null);
+        if (input.action === 'publish') onPublished?.();
       }
       setPending(null);
     } catch (caught) {
@@ -124,6 +128,7 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDr
         setPending(null);
         setError({ message: 'Publiceringen kunde inte godtas. Läs aktuellt läge och kontrollera det sparade utkastet.' });
       } else {
+        if (input.action === 'preview') setReview(null);
         setError({ message: input.action === 'preview' ? 'Studiestarter kunde inte kontrolleras. Försök igen.'
           : 'Svaret från publiceringen kunde inte bekräftas. Kontrollera samma begäran.' });
       }
@@ -151,18 +156,20 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDr
   const publishedThisDraft = saved !== null && publication?.draftId === saved.draftId && publication.revision === saved.revision;
   const reviewedDraft = review && saved && review.input.draftId === saved.draftId && review.input.revision === saved.revision
     && review.input.contentHash === saved.contentHash ? review : null;
+  const blocked = reviewedDraft?.coverage.continuity?.losses.some(loss => loss.reason === 'lost');
+  const followUp = !!reviewedDraft?.coverage.pupils.length || !!reviewedDraft?.coverage.continuity?.losses.length;
   function preview() {
     if (!saved || busy || disabled || pending || publishedThisDraft) return;
     void send({ action: 'preview', ...scope, ...saved, commandId: crypto.randomUUID() });
   }
   async function publish() {
-    if (!reviewedDraft || busy || disabled || pending || inProgress.current || publishedThisDraft) return;
+    if (!reviewedDraft || !reviewedDraft.coverage.continuity || blocked || busy || disabled || pending || inProgress.current || publishedThisDraft) return;
     const input: Command = { ...reviewedDraft.input, action: 'publish', coverageDigest: reviewedDraft.coverage.digest };
     inProgress.current = true;
     setConfirming(true);
     try {
       const accepted = await confirm({ title: 'Publicera schemat?',
-        description: `Du publicerar den sparade versionen ${input.revision} för ${periodLabels[scope.period]}. ${reviewedDraft.coverage.pupils.length ? 'Eleverna som behöver följas upp visas även efter publiceringen.' : 'Matchande ämnespass kan sätta studiestarten på elevkortet.'}`,
+        description: `Du publicerar den sparade versionen ${input.revision} för ${periodLabels[scope.period]}. ${reviewedDraft.coverage.continuity.losses.length ? 'Det finns elever som får färre matchade ämnespass. Kontrollera att ändringen är avsiktlig.' : reviewedDraft.coverage.pupils.length ? 'Eleverna som behöver följas upp visas även efter publiceringen.' : 'Matchande ämnespass kan sätta studiestarten på elevkortet.'}`,
         confirmLabel: 'Publicera schema', cancelLabel: 'Avbryt' });
       if (!accepted || !mounted.current) return;
       setPending(input);
@@ -210,9 +217,15 @@ export function SchemaPublicering({ scope, saved, canPublish, disabled, onReadDr
     {reviewedDraft && !mfa && !pending && <section className="grid min-w-0 gap-3 rounded-lg border border-border p-3" aria-labelledby={heading + '-review'}>
       <h3 ref={reviewHeading} id={heading + '-review'} tabIndex={-1} className="font-semibold">Kontrollera studiestarter före publicering</h3>
       <p className="text-sm text-muted-foreground">Version {reviewedDraft.input.revision} · {periodLabels[scope.period]} · Läsår {scope.schoolYear}/{String(scope.schoolYear + 1).slice(-2)}</p>
+      {reviewedDraft.coverage.continuity && <AterstaendePass key={'passes-' + reviewedDraft.coverage.digest} report={reviewedDraft.coverage.continuity}
+        revision={reviewedDraft.input.revision} scope={scope} onPreviewPrevious={onPreviewPrevious} disabled={disabled || busy || confirming}/>}
       <Coverage key={reviewedDraft.coverage.digest} report={reviewedDraft.coverage} />
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={busy || confirming || disabled} onClick={() => void publish()}>{reviewedDraft.coverage.pupils.length ? 'Fortsätt trots uppföljningar' : 'Fortsätt till publicering'}</Button>
+        {!blocked && <Button type="button" disabled={busy || confirming || disabled} onClick={() => void publish()}>{followUp ? 'Fortsätt trots uppföljningar' : 'Fortsätt till publicering'}</Button>}
+        {followUp && <>
+          <Button type="button" variant={blocked ? 'default' : 'outline'} disabled={busy || confirming || disabled} onClick={preview}>Kontrollera eleverna igen</Button>
+          <Button type="button" variant="outline" disabled={busy || confirming} onClick={() => { setReview(null); onReadDraft(); }}>Läs schemautkastet igen</Button>
+        </>}
         <Button type="button" variant="outline" disabled={busy || confirming} onClick={() => {
           setReview(null);
           requestAnimationFrame(() => publishTrigger.current?.focus());

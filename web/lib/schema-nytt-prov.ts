@@ -5,8 +5,10 @@ import { parseSchemaAktivitetsForslag, type SchemaAktivitetsForslag, type Schema
 import { parseSchemaDraftSave, parseSchemaDraftScope, type SchemaDraftSave, type SchemaDraftScope } from './schema-draft-contract.ts';
 import type { SchemaLastVaktHinder, SchemaProvBerakningResultat } from './schema-provberakning.ts';
 import { SCHEMA_PROV_PROBLEM_CODES, type SchemaProvProblem } from './schema-provforslag.ts';
+import { lasSalbyte, type DateratSalbyte } from './schema-daterat-salbyte.ts';
 
-type Provgrund = { provrevision: number; sourceHash: string; resultHash: string };
+type Provgrund = { provrevision: number; sourceHash: string; resultHash: string; salbyte?: DateratSalbyte };
+export type SchemaSaljamforelse = { hinder: SchemaNyttProvHinder; fran: string; alternativ: SchemaNyttProvPlanering[] };
 export type SchemaNyttProvPlanering = Provgrund & { draftId: string | null; expectedRevision: number; bookings: number; moveCount: number; replacedMinutes: number;
   dateradAktivitet?: SchemaAktivitetsForslag; undervisning?: SchemaProvBerakningResultat['bortfall']; bevaradeDatum?: SchemaDatumAndring[] };
 export type SchemaNyttProvSave = { save: SchemaDraftSave; prov: Provgrund };
@@ -132,7 +134,10 @@ export function parseSchemaNyttProvHinder(value: unknown): SchemaNyttProvHinder 
 
 const provKeys = ['provrevision', 'sourceHash', 'resultHash'];
 function parseProv(r: Record<string, unknown>): Provgrund {
-  return { provrevision: int(r.provrevision, 1, 2147483647), sourceHash: hash(r.sourceHash), resultHash: hash(r.resultHash) };
+  const prov = { provrevision: int(r.provrevision, 1, 2147483647), sourceHash: hash(r.sourceHash), resultHash: hash(r.resultHash) };
+  if (!Object.hasOwn(r, 'salbyte')) return prov;
+  const s = keys(r.salbyte, ['fran', 'till']);
+  return { ...prov, salbyte: lasSalbyte(s.fran, s.till) ?? bad() };
 }
 
 function parseUndervisning(value: unknown): SchemaProvBerakningResultat['bortfall'] {
@@ -148,27 +153,51 @@ function parseUndervisning(value: unknown): SchemaProvBerakningResultat['bortfal
 }
 
 export function parseSchemaNyttProvForslag(value: unknown, expected: SchemaForslagRequest, aktivitet?: SchemaDateradAktivitetInput):
-  { forslag: SchemaForslag; provplanering?: SchemaNyttProvPlanering } {
-  const { provplanering, ...raw } = object(value);
+  { forslag: SchemaForslag; provplanering?: SchemaNyttProvPlanering; saljamforelse?: SchemaSaljamforelse } {
+  const { provplanering, saljamforelse, ...raw } = object(value);
   const forslag = parseSchemaForslag(raw, expected);
+  if (saljamforelse !== undefined) {
+    const r = keys(saljamforelse, ['hinder', 'fran', 'alternativ']), hinder = parseSchemaNyttProvHinder(r.hinder);
+    if (provplanering !== undefined || !hinder || hinder.dateIssues !== 1 || hinder.datumkonflikter?.length !== 1
+      || hinder.datumkonflikter[0].kod !== 'room_clash' || !Array.isArray(r.alternativ) || r.alternativ.length > 4
+      || typeof r.fran !== 'string' || !forslag.rooms.some(s => s.id === r.fran)) return bad();
+    const konflikt = hinder.datumkonflikter[0];
+    const alternativ = r.alternativ.map(value => {
+      const plan = parsePlanering(value, aktivitet), byte = plan.salbyte;
+      if (!byte || byte.fran !== r.fran) return bad();
+      const a = byte.till;
+      if (!konflikt.pass.some(p => p.id === a.lesson && p.originalDatum === a.originalDate && p.datum === a.date
+        && p.startMin === a.startMin && p.slutMin === a.startMin + a.durationMin)
+        || !forslag.lessons.some(l => l.id === a.lesson && !l.locked && a.room && l.roomIds.includes(a.room))
+        || !forslag.rooms.some(s => s.id === a.room)) return bad();
+      return plan;
+    });
+    return { forslag, saljamforelse: { hinder, fran: r.fran, alternativ } };
+  }
   if (provplanering === undefined) return { forslag };
-  const data = object(provplanering);
-  const optional = ['dateradAktivitet', 'undervisning', 'bevaradeDatum'].filter(key => Object.hasOwn(data, key));
+  const plan = parsePlanering(provplanering, aktivitet);
+  if (plan.salbyte) return bad();
+  return { forslag, provplanering: plan };
+}
+
+function parsePlanering(value: unknown, aktivitet?: SchemaDateradAktivitetInput): SchemaNyttProvPlanering {
+  const data = object(value);
+  const optional = ['dateradAktivitet', 'undervisning', 'bevaradeDatum', 'salbyte'].filter(key => Object.hasOwn(data, key));
   const p = keys(data, [...provKeys, 'draftId', 'expectedRevision', 'bookings', 'moveCount', 'replacedMinutes', ...optional]);
   const draftId = p.draftId === null ? null : uuid(p.draftId), expectedRevision = int(p.expectedRevision, 0, 2147483646);
   if ((draftId === null) !== (expectedRevision === 0)) return bad();
   if (Object.hasOwn(p, 'dateradAktivitet') !== Boolean(aktivitet)) return bad();
-  return { forslag, provplanering: { ...parseProv(p), draftId, expectedRevision, bookings: int(p.bookings, 1, 200),
+  return { ...parseProv(p), draftId, expectedRevision, bookings: int(p.bookings, 1, 200),
     moveCount: int(p.moveCount, 0, 20000), replacedMinutes: int(p.replacedMinutes, 0, 12000000),
     ...(aktivitet && { dateradAktivitet: parseSchemaAktivitetsForslag(p.dateradAktivitet, aktivitet) }),
     ...(Object.hasOwn(p, 'undervisning') && { undervisning: parseUndervisning(p.undervisning) }),
-    ...(Object.hasOwn(p, 'bevaradeDatum') && { bevaradeDatum: parseSchemaDatumAndringar(p.bevaradeDatum) }) } };
+    ...(Object.hasOwn(p, 'bevaradeDatum') && { bevaradeDatum: parseSchemaDatumAndringar(p.bevaradeDatum) }) };
 }
 
 export function parseSchemaNyttProvSave(value: unknown): SchemaNyttProvSave {
   const r = keys(value, ['save', 'prov']), save = parseSchemaDraftSave(r.save);
   if (!save.basisVillkor || !save.grundFingerprint || !save.placements.length || save.datedOverrides.length || save.intentional.length) return bad();
-  return { save, prov: parseProv(keys(r.prov, provKeys)) };
+  return { save, prov: parseProv(keys(r.prov, Object.hasOwn(object(r.prov), 'salbyte') ? [...provKeys, 'salbyte'] : provKeys)) };
 }
 
 export function parseSchemaNyttProvSaveReply(value: unknown, input: SchemaNyttProvSave): SchemaNyttProvSaveReply {

@@ -28,16 +28,16 @@ type Level = Omit<StudyGroupCourse, 'points'>;
 type Target = Pick<SchemaPublicationTrack, 'kind' | 'targetId'> & Level;
 type SqlDraft = Omit<Publish, 'action' | 'coverageDigest'>;
 type SqlInput = Extract<SchemaPublicationRequest, { action: 'status' }> | (SqlDraft & { action: 'receipt' })
-  | (SqlDraft & { action: 'publish'; sourceHash: string; tracks: SchemaPublicationTrack[] });
+  | (Publish & { sourceHash: string; tracks: SchemaPublicationTrack[] });
 const FUNCTIONS = ['rektor', 'administrator'] as const;
 const FIXED_GY25_ROW = /^(?:foundation|programmeSpecific|orientation|specialization):(\p{L}[\p{L}\p{N}_-]*):([1-9]\d{0,5}):(\p{L}[\p{L}\p{N}_-]*)$/u;
 const LANGUAGE_LEVELS = new Set(PROGRAMPLAN_LANGUAGE_LADDERS.filter(ladder => ladder.languageRequired)
   .flatMap(ladder => ladder.steps.map(level => `${level.subjectCode}:${level.itemCode}`)));
-const CONFLICTS = new Set(['schema_publication_draft_changed', 'schema_publication_not_ready', 'schema_publication_command_conflict', 'schema_publication_already_published']);
+const CONFLICTS = new Set(['schema_publication_draft_changed', 'schema_publication_not_ready', 'schema_publication_command_conflict',
+  'schema_publication_already_published', 'schema_publication_coverage_changed', 'schema_publication_continuity_blocked']);
 const DATABASE_UNAVAILABLE = new Set(['42P01', '42883', '08001', '08003', '08006', '57P01', 'ECONNREFUSED', 'CONNECTION_CLOSED', 'CONNECT_TIMEOUT']);
 
 const draftChanged = () => new Deny('conflict', 409, { reason: 'schema_publication_draft_changed' });
-const coverageChanged = () => new Deny('conflict', 409, { reason: 'schema_publication_coverage_changed' });
 const notReady = () => new Deny('conflict', 409, { reason: 'schema_publication_not_ready' });
 const event = (action: string, input: SchemaPublicationRequest, id?: string) => ({
   action, objectType: 'schema_publication', objectId: id ?? null, details: { unitId: input.unitId, schoolYear: input.schoolYear },
@@ -51,6 +51,7 @@ async function publicationSql(tx: Tx, input: SqlInput, expected: SchemaPublicati
     if (code === '42501') throw new Deny('forbidden', 403);
     if (code === '55000') throw new AuditUnavailable();
     if (code === '40001' && hint && CONFLICTS.has(hint)) throw new Deny('conflict', 409, { reason: hint });
+    if (code === '54000' && hint === 'schema_publication_coverage_too_large') throw new Deny('conflict', 409, { reason: hint });
     if (code === '22023') throw new Deny('bad_request', 400, { reason: 'schema_publication_invalid' });
     if (code && DATABASE_UNAVAILABLE.has(code)) throw new Deny('db_unreachable', 503);
     throw error;
@@ -67,8 +68,13 @@ async function publicationCoverage(tx: Tx, input: SchemaPublicationRequest, sour
   { publicationId: string; latest?: true } | { draftId: string; revision: number; tracks: SchemaPublicationTrack[] }) {
   const { unitId, schoolYear, period } = input;
   try {
-    const [row] = await tx<{ result: unknown }[]>`select public.schema_publication_coverage(${tx.json({ unitId, schoolYear, period, ...source })}) as result`;
-    return parseSchemaPublicationCoverage(row?.result);
+    const data = tx.json({ unitId, schoolYear, period, ...source });
+    const [row] = 'tracks' in source
+      ? await tx<{ result: unknown }[]>`select public.schema_publication_coverage_preview(${data}) as result`
+      : await tx<{ result: unknown }[]>`select public.schema_publication_coverage(${data}) as result`;
+    const report = parseSchemaPublicationCoverage(row?.result);
+    if ('tracks' in source && !report.continuity) throw new AuditUnavailable();
+    return report;
   } catch (error) {
     const { code, hint } = error as { code?: string; hint?: string };
     if (code === '42501') throw new Deny('forbidden', 403);
@@ -249,12 +255,12 @@ export async function schemaPublicationRoute(request: Request): Promise<Response
     requireSyntheticMandates();
     const current = await readDraftBasis(request, tx, ctx, readRequest(input, draft));
     await checkSource(current, draft);
-    const { unitId, schoolYear, period, draftId, revision, contentHash, commandId } = input;
-    const coverage = await publicationCoverage(tx, input, { draftId, revision, tracks });
-    if (input.action === 'preview') return { body: { publication: null, coverage }, event: event(action, input, draftId) };
-    if (coverage.digest !== input.coverageDigest) throw coverageChanged();
-    const body = await publicationSql(tx, { action: 'publish', unitId, schoolYear, period, draftId, revision, contentHash, commandId,
-      sourceHash: draft.sourceHash, tracks }, input);
+    if (input.action === 'preview') {
+      const coverage = await publicationCoverage(tx, input, { draftId: input.draftId, revision: input.revision, tracks });
+      return { body: { publication: null, coverage }, event: event(action, input, input.draftId) };
+    }
+    // SQL räknar om täckning och bortfall under samma läsårslås som publiceringen.
+    const body = await publicationSql(tx, { ...input, sourceHash: draft.sourceHash, tracks }, input);
     if (!body.publication) throw new AuditUnavailable();
     body.coverage = await publicationCoverage(tx, input, { publicationId: body.publication.id });
     return { body, event: event('schema_publication_published', input, body.publication?.id) };

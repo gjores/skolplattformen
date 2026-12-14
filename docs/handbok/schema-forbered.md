@@ -4,6 +4,16 @@ title: Förbered schemat
 
 Under **Planering → Schema** växlar du mellan **Förbered**, **Lägg schema** och **Granska** i sidhuvudet. Alla tre visar samma utkast. Där ser du också skolan, läsåret, vilken period schemat gäller och om utkastet är sparat. Ändringar sparas automatiskt. Vid behov kan du välja **Spara nu**.
 
+### Jämför två versioner
+
+Välj **Granska → Versionshistorik → Jämför versioner** när utkastet är sparat. Du ser vilket utkast du har öppet. Välj **Gällande publicering per termin** eller en tidigare sparad version av samma utkast. En ny vårpublicering kan gälla samtidigt som hösten följer en äldre helårspublicering. Saknas en publicering för terminen visas passen som tillkomna.
+
+1. Filtrera på till exempel **Salbyte**, **Ändrad tid** eller **Borttagna**. Sök på ämne, klass, lärare, sal eller datum.
+2. Välj **Jämför dagen** för att se lektionspassen i båda versionerna. Sökningen gäller även här. Välj **Visa i utkastet** för att öppna tillfället i schemat.
+3. Vid en tidsändring jämfört med en publicering kan du välja **Pröva tidigare tid**. Granska alla berörda datum. Välj att spara i utkastet eller **Behåll utkastet** för att avstå.
+
+Jämförelsen visar sparade lektionspass. Kontrollera prov och aktiviteter för sig. Om underlaget har ändrats behöver du kontrollera det igen innan du ändrar ett pass.
+
 ### Publicera ett schema
 
 Rektor kan publicera en sparad version från **Schema → Granska → Publicering** efter verifiering med engångskod.
@@ -14,10 +24,19 @@ Om tjänstefördelningen har publicerats med samma planeringsinnehåll kan du v�
 
 1. Kontrollera att rätt skola, läsår och period är valda och att utkastet är sparat. Alla pass ska ha tid. Publiceringen kontrollerar schemat mot den aktuella tjänstefördelningen, läsårskalendern och schemareglerna.
 2. Välj **Publicera schema…**. I **Kontrollera studiestarter före publicering** visas elever som saknar matchade ämnespass, elever som ännu saknar studieplan och planerade nivåer eller aktiviteter som behöver kontrolleras. Kontrollera berörda klass- och gruppmedlemskap samt de angivna nivåerna. Du kan gå tillbaka och rätta underlaget innan du publicerar.
-3. Välj **Fortsätt till publicering**. Om uppföljningar återstår väljer du **Fortsätt trots uppföljningar**. Kontrollera versionsnumret och perioden och bekräfta publiceringen. Uppgifterna finns kvar under **Uppföljning av publicerat schema**. Välj **Kontrollera uppföljningen igen** efter en rättelse.
+3. Läs **Återstående ämnespass**. Om publiceringen är stoppad ska du först följa upp berörda elever enligt anvisningarna nedan. I övriga fall väljer du **Fortsätt till publicering** eller **Fortsätt trots uppföljningar**. Kontrollera versionsnumret och perioden och bekräfta publiceringen. Uppgifterna finns kvar under **Uppföljning av publicerat schema**. Välj **Kontrollera uppföljningen igen** efter en rättelse.
 4. Vid uteblivet svar väljer du **Kontrollera publiceringen**. Om underlaget har ändrats, granska den nya listan före publicering. En senare publicering gäller för de terminer den omfattar.
 
 Använd **Schemat gäller** för att öppna utkastet för hela läsåret eller för en av terminerna. Om underlaget har ändrats kan du fortfarande byta period från ett sparat utkast. Finns det osparade ändringar behöver du hantera dem först.
+
+### När en elev förlorar kommande pass
+
+Kontrollen före publicering jämför elevens återstående ämnespass med den publicering som gäller för respektive termin. En elev som började under hösten kan sakna alla vårens pass. Elevens registrerade studiestart finns kvar.
+
+- Välj **Visa tillfällena i båda versionerna** och jämför månaderna. Öppna elevens ämnespass för den berörda dagen. Vid ett byte av tid eller sal kan du även få se ett exempel på den första ändrade elevdagen. Vyn omfattar ämnespass som kan knytas till studieplanen.
+- Publiceringen stoppas när kontrollen säkert visar att alla återstående pass försvinner för en nivå som ska fortsätta i en gällande studieplan. En delvis minskning eller osäker träff behöver bedömas.
+- Kontrollera elevens grupp och tjänstefördelningen via länkarna vid avvikelsen. Om rätt undervisning finns kvar kan du pröva den tidigare tiden. Sal och lärare hämtas från utkastet. Saknas samma ursprungstillfälle, har längden ändrats eller berörs lås, aktiviteter eller prov behöver du först granska orsaken.
+- Läs in utkastet efter en rättelse och kontrollera eleverna på nytt. Att spara en ändring i utkastet och att publicera schemat är två separata beslut.
 
 ### Töm ett schemautkast och ångra tömningen
 
@@ -92,6 +111,12 @@ Kryssa i **Genomgånget** när du har gått igenom ett område. Bocken är ditt 
 - Genomgången sparas i den webbläsare du använder. En kollega, eller du själv i en annan webbläsare, ser den inte.
 
 ## Salar
+
+### Se vad en sal kan användas till
+
+Öppna **Förbered → Salar → Var kan salen användas?**. Välj salen och sök efter ett ämne eller en klass. Du ser vilka undervisningar som ryms och vilka som exempelvis behöver annan utrustning, en större sal eller kompletterade uppgifter. En sal som passar kan redan vara bokad.
+
+När ett aktuellt schema har datum kan du välja undervisningsdag, se salens lektionspass och öppna ett annat pass med **Visa pass**. Kontrollera även eventuella prov och aktiviteter den dagen.
 
 ### Salregistret
 
@@ -218,6 +243,12 @@ Har du ändrat vilka pass som ska finnas, till exempel deras uppdelning eller sa
 2. Kontrollera pass med och utan tid, regel- och timplaneavvikelser samt ändrade placeringar. När kvalitetsmått finns för samma klass eller undervisningsgrupp och termin kan du jämföra elevernas skoldagar. Öppna de berörda låsen, passvillkoren och datumändringarna. Om en sal saknas kan datum och tid i vissa fall följa med. Ett undantag som saknar ett motsvarande pass eller underkänns i kontrollen visas som bortfall i förslaget.
 3. Välj **Behåll nuvarande schema** för att stänga förslaget, eller **Använd förslaget** för att spara det som nästa version. Det sparade schemat ligger kvar tills ditt val har bekräftats. Om underlaget har ändrats sedan beräkningen tar du fram ett färskt förslag. Publicering görs separat i **Granska**.
 
+### Om ett nytt förslag får en salskrock
+
+Läs vilken version varningen gäller. När två pass i det nya förslaget krockar i en sal ser du båda passen och tiden de överlappar. Välj **Behåll nuvarande schema** för att avstå.
+
+Vid en enskild dubbelbokning kan du få upp till två kontrollerade salalternativ per pass. Välj en sal och sedan **Granska förslaget med salbytet**. Salbytet gäller bara den dagen. **Använd förslaget** sparar hela det granskade förslaget. Kontrollera därför även övriga ändringar.
+
 ## Tid, sal och kapacitet
 
 Ett förslag redovisas med tre besked i stället för en samlad status:
@@ -321,6 +352,10 @@ Klicka på ett pass i veckan eller tryck Retur när passet har fokus. I passtabe
 Välj ett pass i kalendern för att läsa längden, eventuella kortningar, salskrav och detaljer om regelavvikelser. Passpanelen ger också tillgång till **Följ passet**, lås, byte och placeringsförslag. **Ta bort tiden** flyttar passet till **Pass utan tid**. Därifrån kan du dra ut det i veckan igen eller föreslå en placering.
 
 Medan ett pass är valt visar veckan möjliga starttider som sammanhängande fält: fri tid, går med ett byte, bryter ett önskemål eller regelbrott. Ett fält säger bara läget. Orsakerna kan skilja sig inom fältet, så läs beskedet i panelen för den exakta starttiden.
+
+### Byt bara sal på en dag
+
+Öppna passet i **Vecka** eller **Datumintervall**. Välj **Pröva salbyte** när alternativet finns. Välj en ledig sal och kontrollera datum, tid och salnamn. Välj sedan **Spara salbytet i utkastet** eller **Avstå från salbytet**. Övriga tillfällen behåller sina salar. Om du redan flyttat just det här tillfället behåller det sin ändrade tid.
 
 ### Salen när du flyttar ett pass
 

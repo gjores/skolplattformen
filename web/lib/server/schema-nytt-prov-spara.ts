@@ -54,7 +54,8 @@ async function lasSparunderlag(request: Request, tx: Tx, ctx: Context, input: Sc
 }
 
 async function provaSparning(input: SchemaNyttProvSave, kontroll: SchemaKontrollRequest, { source, register, draft }: Awaited<ReturnType<typeof lasSparunderlag>>) {
-  const plan = await planeraNyttSchemaProv(source, kontroll, register, { draft });
+  const plan = await planeraNyttSchemaProv(source, kontroll, register, { draft, salbyte: input.prov.salbyte });
+  if (input.prov.salbyte && !plan.salbyte) throw conflict();
   if (!nyttSchemaProvKomplett(plan)) throw conflict('schema_provforslag_unresolved');
   if (plan.dateradAktivitet?.blockers.length) throw conflict('schema_daterad_aktivitet_changed');
   if (await nyttSchemaProvResultHash(plan) !== input.prov.resultHash) throw conflict();

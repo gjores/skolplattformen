@@ -1,4 +1,5 @@
 /** Skyddad serverlagring av schemautkast. Browserns färdiga base-snapshot accepteras aldrig som källa. */
+import { compareSchedule, type HistoryReport, type HistorySource } from '../schema-historik.ts';
 import { AuditUnavailable, protectedRoute, requireSameOrigin, type Context } from './authz.ts';
 import { Deny, type Tx } from './db.ts';
 import { json } from './http.ts';
@@ -15,7 +16,7 @@ import { SCHEMA_TERMS, SchemaContractError, checkSchemaPlacements, sammaGrund, v
 import { SchemaFordelningError } from '../schema-fordelning.ts';
 import { avvikelseNyckel, medvetenKrock, medvetenMarkering, medvetnaAvvikelser } from '../schema-utkast.ts';
 import { SCHEMA_DRAFT_BYTES, SCHEMA_DRAFT_VERSION, SchemaDraftError, parseSchemaDraft, parseSchemaDraftDocument, parseSchemaDraftReceipt, parseSchemaDraftSaveReply,
-  parseSchemaDraftScope, parseSchemaDraftSave, parseSchemaDraftStatusRequest, parseSchemaDraftResetRequest, schemaDraftDocument, schemaDraftHash, schemaDraftResetHash,
+  parseSchemaDraftScope, parseSchemaHistoryRequest, parseSchemaDraftSave, parseSchemaDraftStatusRequest, parseSchemaDraftResetRequest, schemaDraftDocument, schemaDraftHash, schemaDraftResetHash,
   SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT, parseSchemaDraftRefreshRequest, schemaDraftRefreshHash,
   type SchemaDraft, type SchemaDraftDocument, type SchemaDraftLessonSource, type SchemaDraftReadReply, type SchemaDraftSave, type SchemaDraftSaveReply, type SchemaDraftScope,
   type SchemaDraftRefreshConflict, type SchemaDraftRefreshPreviewReply, type SchemaDraftRefreshRequest,
@@ -358,6 +359,45 @@ export async function commitSchemaDraft(tx: Tx, ctx: Context, input: SchemaDraft
   if (receipt.commandId !== input.commandId || receipt.requestHash !== requestHash || receipt.draftId !== draft.id || input.draftId !== null && input.draftId !== draft.id || draft.revision !== receipt.revision
     || receipt.revision !== input.expectedRevision + 1 || draft.contentHash !== receipt.contentHash || draft.savedAt !== receipt.savedAt) throw new AuditUnavailable();
   return { ...scopeKeys(input), draft, receipt } satisfies SchemaDraftSaveReply;
+}
+
+/** Historiska lärarnamn följer samma projektion som dagens utkast. */
+export async function schemaHistoryRoute(request: Request): Promise<Response> {
+  return protectedRoute(request, 'schema_draft_read', { mutating: false, mfa: true, audit: 'required', functions: [...FUNCTIONS] }, async (ctx, tx) => {
+    requireSameOrigin(request);
+    const input = await schemaDraftRequest(request, parseSchemaHistoryRequest);
+    const rows = await operation(() => tx<{ result: unknown }[]>`select public.schema_history(${tx.json(input)}) as result`);
+    if (rows.length !== 1) throw new AuditUnavailable();
+    const result = envelope(rows[0].result, ctx).result;
+    const current = await rawDraft(result.current, input, false);
+    if (current.id !== input.draftId || current.revision !== input.expectedRevision || !Array.isArray(result.versions)
+      || !Array.isArray(result.references) || result.references.length > 2) throw new AuditUnavailable();
+    const versions = result.versions.map((v, i) => {
+      if (!v || v.revision !== current.revision - i || typeof v.savedAt !== 'string' || !Number.isFinite(Date.parse(v.savedAt))
+        || v.publishedAt !== null && (typeof v.publishedAt !== 'string' || !Number.isFinite(Date.parse(v.publishedAt)))) throw new AuditUnavailable();
+      return { revision: v.revision, savedAt: v.savedAt, publishedAt: v.publishedAt };
+    });
+    if (versions.length !== current.revision) throw new AuditUnavailable();
+    const read = await readDraftBasis(request, tx, ctx, currentInput(input, current.basisVillkor ?? current.workingVillkor));
+    checkProjection(current, read, ctx);
+    const terms = SCHEMA_TERMS.filter(t => input.period === 'lasar' || t === input.period);
+    const allowed = new Set(terms);
+    const refs: HistorySource[] = [];
+    for (const r of result.references) {
+      if (!r || !['ht', 'vt', 'lasar'].includes(r.period) || !Array.isArray(r.terms) || !r.terms.length
+        || !r.terms.every((t: typeof terms[number]) => (r.period === 'lasar' || t === r.period) && allowed.delete(t))) throw new AuditUnavailable();
+      const draft = await rawDraft(r.draft, { ...input, period: r.period }, false);
+      if (input.compareRevision ? r.publicationId !== null || draft.id !== current.id || r.period !== input.period || draft.revision !== input.compareRevision
+        : typeof r.publicationId !== 'string' || !/^[0-9a-f-]{36}$/u.test(r.publicationId)) throw new AuditUnavailable();
+      checkProjection(draft, read, ctx);
+      refs.push({ draft, terms: r.terms, period: r.period, publicationId: r.publicationId });
+    }
+    if (input.compareRevision && (allowed.size || refs.length !== 1)) throw new AuditUnavailable();
+    const stale = current.sourceHash !== await schemaDraftSourceHash(read, [current.basisVillkor, current.workingVillkor]);
+    const body: HistoryReport = { ...input, stale, versions, references: refs.map(({ draft, ...ref }) => ({ ...ref, revision: draft.revision })),
+      ...compareSchedule(current, terms, refs) };
+    return { body, event: event('schema_draft_read', input, current.id) };
+  });
 }
 
 export async function schemaDraftReadRoute(request: Request): Promise<Response> {

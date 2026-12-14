@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createEphemeralMigratedDb } from './ephemeral-migrated-db.mjs';
 import { createTjanstFixture } from './tjanst-fixtures.mjs';
 import { seedIndividualStudyPlanPupils } from './verify-individual-study-plan-sql.mjs';
+import { parseSchemaPublicationCoverage } from '../../web/lib/schema-publication-contract.ts';
 
 const hash = 'sha256:' + 'b'.repeat(64);
 const htDays = ['2026-08-17', '2026-09-01', '2026-10-12', '2026-12-18', '2027-01-05'];
@@ -30,14 +31,16 @@ async function seedPlan(tx, fixture, pupil, levels, decisions, state = 'current'
   return planId;
 }
 
-async function seedSchedule(tx, fixture, unitId, period) {
+async function seedSchedule(tx, fixture, unitId, period, schoolYear = 2026, calendar = [htDays, vtDays], overrides = []) {
   const draftId = randomUUID();
-  const scope = { unitId, schoolYear: 2026, period };
-  const document = { base: { time: { calendar: { days: [htDays, vtDays].flatMap((dates, index) =>
+  const scope = { unitId, schoolYear, period };
+  const document = { base: { time: { calendar: { days: calendar.flatMap((dates, index) =>
     dates.map(date => ({ date, schoolDay: true, term: index === 0 ? 'ht' : 'vt' }))) } },
-  metrics: { placed: 1, unplaced: 0 } }, control: { total: 0 }, intentional: [], requiresRecalculation: false };
+  metrics: { placed: 1, unplaced: 0 }, rooms: [{ id: 'sal-1', name: 'Sal 4' }, { id: 'sal-2', name: 'Sal 8' }] },
+  placements: [{ lesson: 'pass-3', room: 'sal-1' }], datedOverrides: overrides,
+  control: { total: 0 }, intentional: [], requiresRecalculation: false };
   await tx`insert into public.schema_drafts(id,customer_id,organizer_id,unit_id,school_year,period,name,revision,created_by_identity_id,created_by_assignment_id)
-    values(${draftId},${fixture.id(1)},${fixture.id(2)},${unitId},2026,${period},'Syntetisk täckning',1,
+    values(${draftId},${fixture.id(1)},${fixture.id(2)},${unitId},${schoolYear},${period},'Syntetisk täckning',1,
       ${fixture.identity('principalA')},${fixture.roles.principalA})`;
   await tx`insert into public.schema_draft_revisions(draft_id,revision,customer_id,organizer_id,document,content_hash,source_hash,actor_identity_id,assignment_id)
     values(${draftId},1,${fixture.id(1)},${fixture.id(2)},${tx.json(document)},${hash},${hash},
@@ -185,6 +188,114 @@ test('Skyddad publicering visar daterad och individuellt avgränsad studietäckn
         has_function_privilege(${role},'public.schema_study_uncovered(jsonb)','EXECUTE') pupil,
         has_function_privilege(${role},'public.schema_publication_coverage_tracks(uuid,text)','EXECUTE') private`;
       assert.deepEqual(acl, { report: role === 'skolplattform_worker', pupil: role === 'skolplattform_worker', private: false });
+    }
+  } finally { await environment.end(); }
+});
+
+test('Ompublicering jämför framtida pass per termin och elev och stoppar säker total förlust', { timeout: 180_000 }, async () => {
+  const environment = await createEphemeralMigratedDb();
+  try {
+    const { db } = environment;
+    const yr = new Date().getUTCFullYear() + 1;
+    const ht = [yr + '-09-01'], vt = ['01-11', '02-03', '05-12'].map(md => (yr + 1) + '-' + md);
+    const start = { ...term('HT'), schoolYear: yr }, end = { ...term('VT'), schoolYear: yr };
+    const ongoing = level('SvA nivå 1', 'SVEA1000X', start, end, { start: { on: '2026-09-01' } });
+    const english = level('Engelska nivå 1', 'ENGE1000X', start, end);
+    const reduced = level('Reducerad', 'GEOG1000X', start, end);
+    const ended = level('Avslutad', 'HIST1000X', start, end, { end: { on: '2026-08-29' } });
+    const unknown = level('Osäkert förlopp', 'MATE1000X', start, end, { certainty: 'unknown' });
+    const undated = level('Osäker period', 'FYSI1000X', null, null);
+    const outside = level('Gäller bara hösten', 'SVEN1000X', start, start);
+    const { fixture, pupils, annual, spring } = await db.begin(async tx => {
+      const fixture = await createTjanstFixture(tx);
+      const pupils = await seedIndividualStudyPlanPupils(tx, { customerId: fixture.id(1), organizerId: fixture.id(2),
+        schoolAId: fixture.schools.A, schoolBId: fixture.schools.B });
+      await seedPlan(tx, fixture, pupils.sa, [ongoing, english, reduced, ended, unknown, undated, outside],
+        [{ kind: 'reduced', levelIds: [reduced.id], effectiveOn: vt[0], endsOn: null, replacementLevelIds: [] }]);
+      await seedPlan(tx, fixture, pupils.protected, [ongoing], []);
+      const annual = await seedSchedule(tx, fixture, pupils.sa.unitId, 'lasar', yr, [ht, vt],
+        [{ lesson: 'pass-3', originalDate: vt[0], date: vt[0], room: 'sal-2' }]);
+      const spring = await seedSchedule(tx, fixture, pupils.sa.unitId, 'vt', yr, [ht, vt]);
+      return { fixture, pupils, annual, spring };
+    });
+    const track = (l, dates, period, lessonId, startMin = 540) => ({ kind: 'class', targetId: pupils.sa.classId,
+      subjectCode: l.subjectCode, subjectVersion: l.subjectVersion, itemCode: l.itemCode, languageCode: null,
+      term: period, days: dates, passes: dates.map(on => ({ lessonId, on, originalOn: on, startMin })) });
+    const selected = track(ongoing, ht, 'ht', 'pass-1');
+    const before = track(ongoing, vt, 'vt', 'pass-2');
+    before.passes[0].originalOn = (yr + 1) + '-01-07';
+    const other = track(english, [vt[0]], 'vt', 'pass-3', 675);
+    const preview = (request, actor = 'principalA') => db.begin(async tx => {
+      await fixture.actor(tx, actor);
+      await tx`set local role skolplattform_worker`;
+      const [{ report }] = await tx`select public.schema_publication_coverage_preview(${tx.json(request)}) report`;
+      assert.deepEqual(parseSchemaPublicationCoverage(report), report);
+      return report;
+    });
+    const publish = data => db.begin(async tx => {
+      await fixture.actor(tx, 'principalA');
+      await tx`set local role skolplattform_worker`;
+      return (await tx`select public.schema_publication(${tx.json(data)}) r`)[0].r.publication;
+    });
+    const proposal = { ...annual, tracks: [selected, other] };
+    const first = await preview(proposal);
+    assert.deepEqual(first.continuity.compared, []);
+    assert.deepEqual(first.continuity.losses, []);
+    await assert.rejects(preview(proposal, 'principalB'), e => e.code === '42501');
+    await assert.rejects(preview(proposal, 'admin'), e => e.code === '42501');
+    const old = await db.begin(tx => seedPublication(tx, fixture, annual, [selected, track(ongoing, [vt[1]], 'vt', 'pass-4')]));
+    const springTracks = [before, other,
+      ...[reduced, ended, unknown, undated, outside].map((l, i) => track(l, vt, 'vt', 'pass-' + (i + 5), 750 + i * 60))];
+    const superseding = await db.begin(tx => seedPublication(tx, fixture, spring, springTracks));
+    const roomOnly = await preview({ ...proposal, tracks: [selected, ...springTracks] });
+    assert.deepEqual(roomOnly.continuity.losses, []);
+    assert.equal(roomOnly.continuity.example.name, pupils.sa.displayName);
+    assert.equal(roomOnly.continuity.example.on, vt[0]);
+    assert.deepEqual(roomOnly.continuity.example.day.filter(p => p.label === english.label).map(p => [p.proposed,p.startMin,p.room]),
+      [[false,675,'Sal 4'], [true,675,'Sal 8']]);
+    const checked = await preview(proposal);
+    assert.equal(checked.pupilsChecked, 1);
+    assert.notEqual(checked.digest, first.digest);
+    assert.deepEqual(checked.continuity.compared.map(x => [x.term, x.publicationId]), [['ht', old.publicationId], ['vt', superseding.publicationId]]);
+    assert.equal(checked.continuity.losses.length, 3);
+    const [loss, ...review] = checked.continuity.losses;
+    assert.equal(loss.reason, 'lost');
+    assert.equal(loss.name, pupils.sa.displayName);
+    assert.equal(loss.term, 'vt');
+    assert.equal(loss.firstOn, vt[0]);
+    assert.deepEqual(loss.before, before.passes);
+    assert.deepEqual(loss.after, []);
+    assert.deepEqual(review.map(x => x.reason), ['review', 'review']);
+    assert.deepEqual(new Set(review.map(x => x.label)), new Set([unknown.label, undated.label]));
+    assert.equal(loss.day.filter(x => x.label === english.label).length, 2);
+    assert.equal(loss.day.filter(x => x.label === ongoing.label && !x.proposed).length, 1);
+    assert.deepEqual(await preview({ ...proposal, tracks: [...proposal.tracks].reverse() }), checked);
+    const command = { ...proposal, action: 'publish', commandId: randomUUID(), contentHash: hash, sourceHash: hash, coverageDigest: checked.digest };
+    await assert.rejects(publish(command), e => e.code === '40001' && e.hint === 'schema_publication_continuity_blocked');
+    const changed = track(ongoing, [vt[1], vt[2]], 'vt', 'pass-2');
+    const partial = { ...proposal, tracks: [selected, changed, other] };
+    const remaining = await preview(partial);
+    assert.equal(remaining.continuity.losses[0].reason, 'partial');
+    assert.equal(remaining.continuity.losses[0].after.length, 2);
+    assert.equal(remaining.continuity.losses[0].firstOn, vt[0]);
+    await assert.rejects(publish({ ...command, tracks: partial.tracks }), e => e.code === '40001' && e.hint === 'schema_publication_coverage_changed');
+    assert.equal((await db`select count(*)::int as n from public.schema_publications`)[0].n, 2);
+    const restored = await preview({ ...proposal, tracks: [selected, other, before] });
+    assert.ok(restored.continuity.losses.every(x => x.reason === 'review'));
+    const datedActivity = await preview({ ...proposal, tracks: [selected, other, { ...before, passes: [] }] });
+    assert.ok(datedActivity.continuity.losses.every(x => x.reason === 'review'));
+    const afterStart = await db.begin(async tx => {
+      await fixture.actor(tx, 'principalA');
+      const [{ report }] = await tx`select public.schema_publication_continuity(public.phase3_actor(),${annual.unitId},
+        ${yr},'lasar',${tx.json(proposal.tracks)},${vt[0] + 'T09:00:00+01:00'}::timestamptz,${annual.draftId},${annual.revision}) as report`;
+      return report;
+    });
+    assert.deepEqual(afterStart.losses[0].before, before.passes.slice(1));
+    for (const role of ['anon', 'authenticated', 'service_role', 'skolplattform_worker']) {
+      const [acl] = await db`select has_function_privilege(${role},'public.schema_publication_coverage_preview(jsonb)','EXECUTE') as preview,
+        has_function_privilege(${role},'public.schema_publication_before_continuity(jsonb)','EXECUTE') as old_rpc,
+        has_function_privilege(${role},'public.schema_publication_continuity(public.access_assignments,uuid,integer,text,jsonb,timestamptz,uuid,integer)','EXECUTE') as private`;
+      assert.deepEqual(acl, { preview: role === 'skolplattform_worker', old_rpc: false, private: false });
     }
   } finally { await environment.end(); }
 });

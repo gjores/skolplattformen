@@ -1,6 +1,8 @@
 import { provRensaMotorval, type NationellaProvRegister, type NationellProvbokning } from '../nationella-prov.ts';
 import { SCHEMA_LIMITS, type SchemaDatedDay, type SchemaForslag, type SchemaForslagLesson, type SchemaKontrollRequest, type SchemaPeriod } from '../schema-contract.ts';
-import { parseSchemaDatumAndringar, SchemaDatumError, schemaDatumNyckel, schemaDatumOriginal, schemaDatumTermTillaten,
+import { schemaDatumUnderlag } from '../schema-datum-underlag.ts';
+import { mojligaSalbyten, sammaSalbyte, type DateratSalbyte } from '../schema-daterat-salbyte.ts';
+import { parseSchemaDatumAndringar, SchemaDatumError, schemaDatumErsatt, schemaDatumNyckel, schemaDatumOriginal, schemaDatumTermTillaten,
   type SchemaDatumAndring, type SchemaDatumAvvikelse, type SchemaDatumTillfalle } from '../schema-datum.ts';
 import { schemaDateradAktivitetsdefinition, type SchemaAktivitetsForslag } from '../schema-daterad-aktivitet.ts';
 import { schemaDraftHash, type SchemaDraft } from '../schema-draft-contract.ts';
@@ -17,11 +19,13 @@ import type { readDraftBasis } from './schema-draft.ts';
 import { validateSchema } from './schemamotor.ts';
 
 type TidigareUtkast = Pick<SchemaDraft, 'id' | 'base' | 'datedOverrides' | 'datedActivities' | 'datedActivityDefinitions'>;
-type Planeringsval = { validate?: SchemaProvBerakningIndata['validate']; tidigasteErsattning?: string; draft?: TidigareUtkast | null };
+type Planeringsval = { validate?: SchemaProvBerakningIndata['validate']; tidigasteErsattning?: string; draft?: TidigareUtkast | null;
+  jamforSalar?: boolean; salbyte?: DateratSalbyte };
 type Provplanering = { result: SchemaProvBerakningResultat; bokningar: NationellProvbokning[]; dateIssues: number;
   bokningarMedHinder: SchemaNyttProvBokningshinder[]; datumkonflikter: SchemaNyttProvDatumkonflikt[];
   datedOverrides: SchemaDatumAndring[]; bevaradeDatum: SchemaDatumAndring[];
-  dateradAktivitet?: SchemaAktivitetsForslag };
+  dateradAktivitet?: SchemaAktivitetsForslag; salbyte?: DateratSalbyte; salgrund?: string;
+  saljamforelse?: { fran: string; alternativ: Provplanering[] } };
 const idag = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date());
 
 /** Ett okänt datum behålls så att beräkningen kan visa hindret. */
@@ -45,7 +49,8 @@ export function nyttSchemaProvKomplett({ result, dateIssues }: Pick<Provplanerin
 
 export async function nyttSchemaProvResultHash(plan: Provplanering) {
   const prov = await schemaProvResultHash(plan.result);
-  return schemaDraftHash({ prov, datedOverrides: plan.datedOverrides, aktivitet: plan.dateradAktivitet ?? null });
+  return schemaDraftHash({ prov, datedOverrides: plan.datedOverrides, aktivitet: plan.dateradAktivitet ?? null,
+    ...(plan.salbyte && { salbyte: plan.salbyte, salgrund: plan.salgrund }) });
 }
 
 /** Motorval för andra utkast och för andra terminer ska finnas kvar som de är. */
@@ -160,7 +165,7 @@ function provDatumkonflikter(underlag: SchemaUnderlag, forslag: SchemaForslag, b
 
 /** Bygger och kontrollerar ett daterat provschema för det nya veckomönstret. Skrivningen görs av anroparen. */
 export async function planeraNyttSchemaProv(source: Awaited<ReturnType<typeof readDraftBasis>>, input: SchemaKontrollRequest, register: NationellaProvRegister,
-  { validate = validateSchema, tidigasteErsattning = idag(), draft }: Planeringsval = {}): Promise<Provplanering> {
+  { validate = validateSchema, tidigasteErsattning = idag(), draft, jamforSalar, salbyte }: Planeringsval = {}): Promise<Provplanering> {
   if (source.plan.unitId !== input.unitId || source.plan.schoolYear !== input.schoolYear
     || source.datedBasis.unitId !== input.unitId || source.datedBasis.schoolYear !== input.schoolYear) {
     throw new SchemaDatumError('schema_datum_participants_unavailable');
@@ -181,28 +186,59 @@ export async function planeraNyttSchemaProv(source: Awaited<ReturnType<typeof re
   if (!provresultatKomplett(result)) return { result, bokningar, bokningarMedHinder, dateIssues: 0,
     datumkonflikter: provDatumkonflikter(underlag, forslag, beraknat, bevaradeDatum), datedOverrides: bevaradeDatum, bevaradeDatum };
 
-  const datedOverrides = parseSchemaDatumAndringar([...bevaradeDatum, ...result.ersattningar]);
+  const ursprung = parseSchemaDatumAndringar([...bevaradeDatum, ...result.ersattningar]);
   const resursval = new Map(result.bokningar.map(prov => [prov.id, prov]));
   const medResurser = tilldelningsgrund.map(bokning => {
     const val = resursval.get(bokning.id);
     return val ? { ...bokning, salId: val.sal!.id, vakter: val.vakter.map(vakt => vakt.ref) } : bokning;
   });
   const dagar = valdaProv.map(prov => prov.datum);
-  const slutligPlan = { ...berakning, bokningar: provForPeriod(medResurser, kalender.days, input.period), datedOverrides };
-  const slutkontroll = await raknaMedBokningshinder({ ...slutligPlan, tidigasteErsattning: `${input.schoolYear + 1}-07-01` });
-  const datumkontroll = await valideraSchemaDatum(source, underlag, forslag, datedOverrides, dagar, validate);
-  // Det sparade resultatet ska också vara konfliktfritt enligt kalenderns visuella datumprojektion.
-  const kvarvarande = schemaProvdagProjektion(slutligPlan, dagar,
-    (tillfalle, bokningIds) => laggTillKrock(slutkontroll.krockar, tillfalle, bokningIds, 'prov_krock_med_undervisning')).installda.length;
-  const dateIssues = Math.max(slutkontroll.result.bortfall.length, kvarvarande)
-    + slutkontroll.result.bokningar.reduce((sum, prov) => sum + prov.problem.length, 0) + datumkontroll.total;
-  const definition = draft?.datedActivityDefinitions?.[0] ?? (draft?.datedActivities?.[0] && schemaDateradAktivitetsdefinition(draft.datedActivities[0]));
-  const dateradAktivitet = definition && dateIssues === 0
-    ? await planeraDateradAktivitet(source, underlag, forslag, datedOverrides, definition, input.locks?.placements ?? [], medResurser, validate)
-    : undefined;
-  if (dateradAktivitet && !dateradAktivitet.blockers.length) kontrolleraAktivitetensProv([dateradAktivitet.activity], medResurser, source.plan);
-  return { result, bokningar: dateIssues === 0 ? medResurser : bokningar, bokningarMedHinder: slutkontroll.bokningarMedHinder, dateIssues,
-    datumkonflikter: dateIssues ? provDatumkonflikter(underlag, forslag, slutkontroll, datedOverrides, datumkontroll.violations) : [],
-    datedOverrides, bevaradeDatum,
-    ...(dateradAktivitet && { dateradAktivitet }) };
+  // Bara datumdelen körs om för salalternativen. Grundschemat, provresurserna och
+  // de faktiska ersättningstiderna kommer från samma beräkning hela vägen.
+  const kontrollera = async (datedOverrides: SchemaDatumAndring[]): Promise<Provplanering> => {
+    const slutligPlan = { ...berakning, bokningar: provForPeriod(medResurser, kalender.days, input.period), datedOverrides };
+    const slutkontroll = await raknaMedBokningshinder({ ...slutligPlan, tidigasteErsattning: `${input.schoolYear + 1}-07-01` });
+    const datumkontroll = await valideraSchemaDatum(source, underlag, forslag, datedOverrides, dagar, validate);
+    // Det sparade resultatet ska också vara konfliktfritt enligt kalenderns visuella datumprojektion.
+    const kvarvarande = schemaProvdagProjektion(slutligPlan, dagar,
+      (tillfalle, bokningIds) => laggTillKrock(slutkontroll.krockar, tillfalle, bokningIds, 'prov_krock_med_undervisning')).installda.length;
+    const dateIssues = Math.max(slutkontroll.result.bortfall.length, kvarvarande)
+      + slutkontroll.result.bokningar.reduce((sum, prov) => sum + prov.problem.length, 0) + datumkontroll.total;
+    const definition = draft?.datedActivityDefinitions?.[0] ?? (draft?.datedActivities?.[0] && schemaDateradAktivitetsdefinition(draft.datedActivities[0]));
+    const dateradAktivitet = definition && dateIssues === 0
+      ? await planeraDateradAktivitet(source, underlag, forslag, datedOverrides, definition, input.locks?.placements ?? [], medResurser, validate)
+      : undefined;
+    if (dateradAktivitet && !dateradAktivitet.blockers.length) kontrolleraAktivitetensProv([dateradAktivitet.activity], medResurser, source.plan);
+    return { result, bokningar: dateIssues === 0 ? medResurser : bokningar, bokningarMedHinder: slutkontroll.bokningarMedHinder, dateIssues,
+      datumkonflikter: dateIssues ? provDatumkonflikter(underlag, forslag, slutkontroll, datedOverrides, datumkontroll.violations) : [],
+      datedOverrides, bevaradeDatum,
+      ...(dateradAktivitet && { dateradAktivitet }) };
+  };
+  const stopp = await kontrollera(ursprung);
+  const [krock] = stopp.datumkonflikter;
+  if ((!jamforSalar && !salbyte) || stopp.dateIssues !== 1 || krock?.kod !== 'room_clash'
+    || krock.pass.length !== 2 || !source.basis.skolsalar || forslag.villkor.salregister?.kalla !== 'skola') return stopp;
+  const [dag] = schemaDatumUnderlag(source.plan, underlag, forslag, source.datedBasis,
+    ursprung, [krock.datum], true, 'valdaDatum').days;
+  if (!dag) return stopp;
+  const nycklar = krock.pass.flatMap(p => p.tillfallesId ? [p.tillfallesId] : []);
+  const fran = [...dag.occurrences.values()].find(o => nycklar.includes(o.key))?.lesson.roomId;
+  if (!fran) return stopp;
+  const byten = mojligaSalbyten(dag, nycklar, berakning.lastaPass ?? [], source.basis.skolsalar.salar);
+  const sortera = (pass: SchemaKontrollRequest['placements']) => [...pass].sort((a, b) => a.lesson.localeCompare(b.lesson));
+  const salgrund = await schemaDraftHash({ grund: forslag.grundFingerprint, placeringar: sortera(input.placements),
+    las: sortera(input.locks?.placements ?? []), villkor: forslag.villkor, ursprung });
+  const alternativ: Provplanering[] = [];
+  for (const nyckel of nycklar) {
+    // Högst två färdigkontrollerade val per part. Sparandet prövar bara det uttryckliga valet.
+    const urval = byten.filter(b => schemaDatumNyckel(b.till) === nyckel && (!salbyte || sammaSalbyte(b, salbyte)));
+    for (const byte of urval.slice(0, 2)) {
+      const prov = await kontrollera(schemaDatumErsatt(ursprung, byte.till, byte.till));
+      if (!nyttSchemaProvKomplett(prov) || prov.dateradAktivitet?.blockers.length) continue;
+      const alternativPlan = { ...prov, salbyte: byte, salgrund };
+      if (salbyte) return alternativPlan;
+      alternativ.push(alternativPlan);
+    }
+  }
+  return { ...stopp, saljamforelse: { fran, alternativ } };
 }

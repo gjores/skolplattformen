@@ -124,3 +124,24 @@ test('befintlig SvA-grupp används med sina kända deltagare på nästa nivå', 
   expect(m.state.memberships[0].groupId).toBe(existing.id);
   expect(m.state.groups[0].svenska?.forecast).toBeNull();
 });
+
+test('Schemakontrollen öppnar rätt grupp och ändringsdatum bara för vald skola och läsår', async ({ page }) => {
+  const m = await mock(page, [group(10, 'Psykologi A'), group(11, 'Psykologi B')]);
+  const link = (unitId: string, schoolYear: number, groupId: string) => URL + '?' + new URLSearchParams({
+    vy: 'undervisningsgrupper', fran: 'schemakontroll', planeringsskola: unitId,
+    planeringslasar: String(schoolYear), grupp: groupId, datum: '2028-01-17',
+  });
+  const target = page.getByRole('heading', { name: 'Psykologi B' });
+  await page.goto(link(scope.unitId, scope.schoolYear, id(11)));
+  await expect(target).toBeFocused();
+  await expect(page.getByLabel('Ändringar gäller från')).toHaveValue('2028-01-17');
+  await expect(page.getByRole('article').filter({ has: target })).toContainText('Från schemakontrollen');
+  await page.goto(link(scope.unitId, scope.schoolYear, id(99)));
+  await expect(page.getByText('Gruppen från schemakontrollen finns inte längre', { exact: false })).toBeVisible();
+  for (const address of [link(id(2), scope.schoolYear, id(11)), link(scope.unitId, 2026, id(11))]) {
+    await page.goto(address);
+    await expect(target).toBeVisible();
+    await expect(page.getByText(/Från schemakontrollen/u)).toHaveCount(0);
+  }
+  expect(m.writes).toEqual([]);
+});

@@ -55,6 +55,12 @@ const fake = globalThis.__schemaDraftRoutesTest = {
       state.sqlCalls.push(sql);
       if (q.unitId !== id(1)) throw Object.assign(new Error('synthetic-denied'), { code: '42501' });
     }
+    if (sql.includes('public.schema_history')) {
+      if (state.draft.id !== q.draftId || state.draft.revision !== q.expectedRevision) throw Object.assign(new Error('synthetic-stale'), { code: '40001' });
+      const versions = [...state.commands.values()].map(({ draft: d }) => ({ revision: d.revision, savedAt: d.savedAt, publishedAt: null })).reverse();
+      const prior = [...state.commands.values()].find(c => c.draft.revision === q.compareRevision)?.draft;
+      return [{ result: wire({ current: state.draft, versions, references: prior ? [{ period: q.period, terms: [q.period], publicationId: null, draft: prior }] : [] }) }];
+    }
     if (sql.includes('public.schema_read')) {
       const draft = structuredClone(state.draft); if (draft && state.wrongHash) draft.contentHash = `sha256:${'f'.repeat(64)}`;
       return [{ result: wire({ draft }) }];
@@ -168,7 +174,7 @@ registerHooks({ load(url, context, next) {
 } });
 const { Deny } = await import('./server/db.ts');
 const { SchemaEngineError } = await import('./server/schemamotor.ts');
-const routes = Object.fromEntries(await Promise.all(['las', 'spara', 'status', 'aterstall'].map(async name => [name, (await import(`../app/api/schema/utkast/${name}/route.ts`)).POST])));
+const routes = Object.fromEntries(await Promise.all(['las', 'spara', 'status', 'aterstall', 'historik'].map(async name => [name, (await import(`../app/api/schema/utkast/${name}/route.ts`)).POST])));
 const reset = () => { state = { role: 'rektor', planRevision: 1, reads: [], events: [], validations: [], sqlCalls: [], commandCalls: 0,
   draft: null, commands: new Map(), provRevisions: [] }; };
 const scope = { contractVersion: 1, unitId: id(1), schoolYear: 2026, period: 'ht' };
@@ -580,4 +586,30 @@ test('faktiskt använda extra personalreferenser utvidgar inte administratörens
   const input = calculated({ basisVillkor, workingVillkor: basisVillkor }); input.grundFingerprint = buildSchemaUnderlag(plan, { ...scope, villkor: basisVillkor }, basis).grundFingerprint;
   assert.equal((await call('spara', input)).response.status, 200); state.role = 'administrator';
   for (const name of ['las', 'spara']) { const result = await call(name, name === 'las' ? scope : input); assert.equal(result.response.status, 403); assert.ok(!JSON.stringify(result.body).includes('Extra personal')); }
+});
+
+test('versionshistorik kräver aktuell skola, mandat, revision och loggning och returnerar endast projektionen', async () => {
+  reset();
+  const first = await savedWithCalendar();
+  const input = { ...scope, draftId: first.id, expectedRevision: 1, compareRevision: 0 };
+  const response = await call('historik', input);
+  assert.equal(response.response.status, 200);
+  assert.ok(response.body.rows.length > 0);
+  assert.ok(response.body.rows.every(r => r.kind === 'new'));
+  assert.doesNotMatch(JSON.stringify(response.body), /sourceHash|actor|lessonSources|pupilId|workingVillkor/);
+  assert.equal((await call('historik', { ...input, unitId: id(2) })).response.status, 403);
+  assert.equal((await call('historik', { ...input, expectedRevision: 2 })).response.status, 409);
+  assert.equal((await call('historik', { ...input, compareRevision: 1 })).response.status, 400);
+  const next = await call('spara', calculated({ draftId: first.id, expectedRevision: 1, commandId: id(9) }));
+  assert.equal(next.response.status, 200);
+  const previous = await call('historik', { ...input, expectedRevision: 2, compareRevision: 1 });
+  assert.equal(previous.response.status, 200);
+  assert.equal(previous.body.versions.length, 2);
+  assert.ok(previous.body.rows.every(r => r.kind === 'same'));
+  state.wrongActor = true;
+  assert.equal((await call('historik', { ...input, expectedRevision: 2 })).body.code, 'audit_unavailable');
+  state.wrongActor = false; state.liveDeny = true;
+  assert.equal((await call('historik', input)).response.status, 403);
+  state.liveDeny = false; state.auditFails = true; state.auditAction = 'schema_draft_read';
+  assert.equal((await call('historik', { ...input, expectedRevision: 2 })).body.code, 'audit_unavailable');
 });

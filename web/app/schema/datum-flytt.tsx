@@ -8,14 +8,17 @@ import { schemaDatumTermTillaten, type SchemaDatumAndring, type SchemaDatumTillf
 import { schemaDateText, schemaWeekday } from '@/lib/schema-vecka.ts';
 import { clock } from './delat';
 import { SalSok } from './sal-sok';
+import { BytaSalDatum } from './byta-sal-datum.tsx';
 
-export function DatumFlytt({ occurrence: o, forslag: f, busy, error, salScope, datedOverrides, onSessionLost, onSave, onClose, onBase }: {
+export function DatumFlytt({ occurrence: o, forslag: f, busy, error, salScope, datedOverrides, onSessionLost, onSave, onClose, onBase, salbyte }: {
+  salbyte?: { reserved: string[]; datedOverrides: SchemaDatumAndring[]; onSelect: (change: SchemaDatumAndring, fingerprint: string) => void };
   occurrence: SchemaDatumTillfalle; forslag: SchemaForslag; busy: boolean; error: string | null;
   onSave: (change: SchemaDatumAndring | null) => void; onClose: () => void; onBase: () => void;
   salScope: SchemaKontrollRequest | null; datedOverrides: SchemaDatumAndring[]; onSessionLost: () => void;
 }) {
   const id = useId(), [date, setDate] = useState(o.date), [time, setTime] = useState(clock(o.lesson.startMin!));
   const [room, setRoom] = useState(o.lesson.roomId ?? ''), [localError, setLocalError] = useState('');
+  const [provarSal, setProvarSal] = useState(false);
   const calendar = f.time.calendar!;
   const periodDays = calendar.days.filter(d => schemaDatumTermTillaten(f.period, d.term));
   const minDate = periodDays[0]?.date ?? calendar.start, maxDate = periodDays.at(-1)?.date ?? calendar.end;
@@ -29,7 +32,9 @@ export function DatumFlytt({ occurrence: o, forslag: f, busy, error, salScope, d
   }
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent className="admin-dialog max-h-[90dvh] overflow-y-auto sm:max-w-xl">
     <DialogHeader><DialogTitle>Ändra ett tillfälle</DialogTitle><DialogDescription>{o.lesson.title} · {schemaDateText(o.date)}. Ändringen gäller bara detta tillfälle. Grundschemat behåller sin tid.</DialogDescription></DialogHeader>
-    <form noValidate className="grid gap-4" onSubmit={e => { e.preventDefault(); save(); }}>
+    {salScope && salbyte && !o.lesson.egenAktivitet && f.rooms.length > 0 && date === o.date && startMin === o.lesson.startMin && room === (o.lesson.roomId ?? '') &&
+      <BytaSalDatum occurrence={o} forslag={f} scope={salScope} {...salbyte} active={provarSal} onActive={setProvarSal} busy={busy} onSessionLost={onSessionLost}/>}
+    {provarSal && salbyte ? error && <p role="alert" className="text-destructive">{error}</p> : <form noValidate className="grid gap-4" onSubmit={e => { e.preventDefault(); save(); }}>
       <div className="grid gap-3 sm:grid-cols-2"><label htmlFor={`${id}-date`} className="grid gap-1">Datum<Input id={`${id}-date`} type="date" min={minDate} max={maxDate} value={date} disabled={busy} onChange={e => setDate(e.target.value)}/></label>
         <label htmlFor={`${id}-time`} className="grid gap-1">Starttid<Input id={`${id}-time`} type="time" step={300} value={time} disabled={busy} onChange={e => setTime(e.target.value)}/></label></div>
       <label className="grid gap-1">Sal<select className="min-h-(--control-height) rounded-md border border-input bg-background px-3" disabled={busy} value={room} onChange={e => setRoom(e.target.value)}><option value="">Ingen sal</option>{f.rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
@@ -40,6 +45,6 @@ export function DatumFlytt({ occurrence: o, forslag: f, busy, error, salScope, d
         {o.changed && <Button type="button" variant="outline" disabled={busy} onClick={() => onSave(null)}>Återställ ordinarie tillfälle</Button>}
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Avbryt</Button></div>
       <Button type="button" variant="ghost" disabled={busy} onClick={onBase}>Ändra grundschemat för alla veckor…</Button>
-    </form>
+    </form>}
   </DialogContent></Dialog>;
 }

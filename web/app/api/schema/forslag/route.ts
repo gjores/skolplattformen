@@ -24,13 +24,15 @@ type NyttProvUnderlag = {
   draft: Awaited<ReturnType<typeof readSchemaDraftSnapshot>>;
   register: NationellaProvRegister;
   bookings: number;
+  jamforSalar: boolean;
 };
 
 function parseGeneration(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SchemaContractError();
-  const { planeraProv, ...solve } = value as Record<string, unknown>;
+  const { planeraProv, jamforSalar, ...solve } = value as Record<string, unknown>;
   if (planeraProv !== undefined && planeraProv !== true) throw new SchemaContractError();
-  return { input: parseSchemaSolveRequest(solve), planeraProv: planeraProv === true };
+  if (jamforSalar !== undefined && (jamforSalar !== true || !planeraProv)) throw new SchemaContractError();
+  return { input: parseSchemaSolveRequest(solve), planeraProv: planeraProv === true, jamforSalar: jamforSalar === true };
 }
 
 /**
@@ -42,7 +44,7 @@ export async function POST(request: Request): Promise<Response> {
   const read: { plan?: TjanstPlanRead; input?: SchemaSolveRequest; basis?: SchemaBasis; prov?: NyttProvUnderlag } = {};
   const response = await protectedRoute(request, 'tjanst_plan_read', { mutating: false, mfa: true, audit: 'required', functions: ['rektor', 'administrator'] }, async (ctx, tx) => {
     requireSameOrigin(request);
-    const { input, planeraProv } = await schemaBegaran(request, parseGeneration);
+    const { input, planeraProv, jamforSalar } = await schemaBegaran(request, parseGeneration);
     const result = await readSchemaBasis(request, tx, ctx, input);
     read.plan = result.plan; read.input = input; read.basis = result.basis;
     if (planeraProv) {
@@ -58,7 +60,7 @@ export async function POST(request: Request): Promise<Response> {
         const dated = await readSchemaDatedBasis(tx, ctx, input);
         try { await logEvent(tx, { ...ctx, request }, { ...dated.event, outcome: 'ok' }); }
         catch { throw new AuditUnavailable(); }
-        read.prov = { source: { ...result, datedBasis: dated.body }, draft, register, bookings };
+        read.prov = { source: { ...result, datedBasis: dated.body }, draft, register, bookings, jamforSalar };
       }
     }
     return { body: null, event: result.event };
@@ -77,19 +79,24 @@ export async function POST(request: Request): Promise<Response> {
       details: { reason: 'schema_nytt_prov_unresolved', bookings, resourceIssues: 0, remainingMinutes: 0, dateIssues: 0,
         unplaced: forslag.metrics.unplaced, grundschema: nyttSchemaProvGrundschema(forslag, underlag) } }, { ...init, status: 409 });
     const plan = await planeraNyttSchemaProv(source, { ...read.input, villkor: forslag.villkor, contractVersion: SCHEMA_CONTRACT_VERSION,
-      grundFingerprint: forslag.grundFingerprint, placements: solution.placements }, register, { draft });
-    if (!nyttSchemaProvKomplett(plan)) return json({ code: 'conflict', correlationId, details: { reason: 'schema_nytt_prov_unresolved', bookings,
-      resourceIssues: plan.result.bokningar.filter(b => !b.sal || !b.vakter.length || b.problem.length > 0).length,
+      grundFingerprint: forslag.grundFingerprint, placements: solution.placements }, register, { draft, jamforSalar: read.prov.jamforSalar });
+    const sourceHash = await schemaNyttProvKallHash(source, draft, register, forslag.villkor);
+    const provplanering = async (p: typeof plan): Promise<SchemaNyttProvPlanering> => ({
+      draftId: draft?.id ?? null, expectedRevision: draft?.revision ?? 0, provrevision: register.revision,
+      sourceHash, resultHash: await nyttSchemaProvResultHash(p), bookings: p.result.bokningar.length, moveCount: p.result.ersattningar.length,
+      replacedMinutes: p.result.ersattningar.reduce((sum, flytt) => sum + flytt.durationMin, 0),
+      undervisning: p.result.bortfall, bevaradeDatum: p.bevaradeDatum, ...(p.salbyte && { salbyte: p.salbyte }),
+      ...(p.dateradAktivitet && { dateradAktivitet: p.dateradAktivitet }),
+    });
+    if (nyttSchemaProvKomplett(plan)) return json({ ...forslag, provplanering: await provplanering(plan) }, init);
+    const hinder = { bookings, resourceIssues: plan.result.bokningar.filter(b => !b.sal || !b.vakter.length || b.problem.length > 0).length,
       remainingMinutes: plan.result.bortfall.reduce((sum, b) => sum + b.kvarMin, 0), dateIssues: plan.dateIssues,
-      bokningarMedHinder: plan.bokningarMedHinder, datumkonflikter: plan.datumkonflikter,
-      grundschema: nyttSchemaProvGrundschema(forslag, underlag) } }, { ...init, status: 409 });
-    const provplanering: SchemaNyttProvPlanering = { draftId: draft?.id ?? null, expectedRevision: draft?.revision ?? 0, provrevision: register.revision,
-      sourceHash: await schemaNyttProvKallHash(source, draft, register, forslag.villkor), resultHash: await nyttSchemaProvResultHash(plan),
-      bookings: plan.result.bokningar.length, moveCount: plan.result.ersattningar.length,
-      replacedMinutes: plan.result.ersattningar.reduce((sum, flytt) => sum + flytt.durationMin, 0),
-      undervisning: plan.result.bortfall, bevaradeDatum: plan.bevaradeDatum,
-      ...(plan.dateradAktivitet && { dateradAktivitet: plan.dateradAktivitet }) };
-    return json({ ...forslag, provplanering }, init);
+      bokningarMedHinder: plan.bokningarMedHinder, datumkonflikter: plan.datumkonflikter, grundschema: nyttSchemaProvGrundschema(forslag, underlag) };
+    if (plan.saljamforelse) {
+      const { fran, alternativ } = plan.saljamforelse;
+      return json({ ...forslag, saljamforelse: { hinder, fran, alternativ: await Promise.all(alternativ.map(provplanering)) } }, init);
+    }
+    return json({ code: 'conflict', correlationId, details: { reason: 'schema_nytt_prov_unresolved', ...hinder } }, { ...init, status: 409 });
   } catch (error) {
     if (error instanceof Deny) return json({ code: error.code, correlationId, details: error.details }, { ...init, status: error.status });
     if (error instanceof SchemaDatumError) return json({ code: 'conflict', correlationId, details: { reason: error.reason } }, { ...init, status: 409 });

@@ -10,13 +10,14 @@ import { SCHEMA_NYTT_PROV_PROBLEMTEXT, type SchemaNyttProvHinder } from '@/lib/s
 import { api, ApiError } from '@/lib/server-client.ts';
 import { clock } from './delat.ts';
 import { schemaDateText } from '@/lib/schema-vecka.ts';
-import { Provkonflikter } from './provkonflikter.tsx';
+import { Provkonflikter, type Salprov } from './provkonflikter.tsx';
 
 type Visning = { status: 'laddar' | 'fel' | 'fryst' } | { status: 'klar'; forslag: SchemaForslag };
 type Grund = NonNullable<SchemaNyttProvHinder['grundschema']>;
 const dagar = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag'];
 
-export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef, onBookings, onBooking, onBasis, onSessionLost }: {
+export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef, onBookings, onBooking, onBasis, onSessionLost, salprov }: {
+  salprov?: Salprov;
   hinder: SchemaNyttProvHinder; request: SchemaForslagRequest; solveTimeMs: SchemaSolveTimeMs; disabled: boolean;
   headingRef: Ref<HTMLHeadingElement>; onBookings: () => void;
   onBooking: (ref: string, resurs?: 'sal' | 'provvakt') => void; onBasis: () => void; onSessionLost: () => void;
@@ -56,11 +57,11 @@ export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef,
 
   return <section className="valplan-alert min-w-0 space-y-3">
     <div role="alert" className="space-y-2">
-      <h3 ref={headingRef} tabIndex={-1} className="font-semibold">{foreProv ? 'Grundschemat behöver ses över' : 'Provplaneringen behöver ses över'}</h3>
+      <h3 ref={headingRef} tabIndex={-1} className="font-semibold">{salprov ? 'Två pass behöver samma sal i det nya förslaget' : foreProv ? 'Grundschemat behöver ses över' : 'Provplaneringen behöver ses över'}</h3>
       {foreProv ? <p>{hinder.unplaced
         ? `${hinder.unplaced} pass saknar tid. Provbokningarna prövas när undervisningspassen har fått tider.`
         : 'Underlaget gav inga undervisningspass att placera. Kontrollera tjänstefördelningen och valda villkor.'}</p> : <>
-        <p>Grundschemat gick att lägga.</p>
+        <p>{salprov ? 'Det sparade schemat är oförändrat. Du kan pröva en annan sal för bara ett tillfälle.' : 'Grundschemat gick att lägga.'}</p>
         <ul className="list-disc space-y-1 pl-5">
           {hinder.resourceIssues > 0 && <li>{hinder.resourceIssues} av {hinder.bookings} provbokningar behöver ses över.</li>}
           {hinder.remainingMinutes > 0 && <li>{hinder.remainingMinutes} minuter undervisning återstår att ersätta.</li>}
@@ -73,9 +74,10 @@ export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef,
       {foreProv
         ? <Button type="button" disabled={disabled} onClick={onBasis}>Kontrollera schemaunderlaget</Button>
         : <>
-          <Button type="button" disabled={disabled} onClick={onBookings}>Granska provbokningarna</Button>
+          {!salprov && <Button type="button" disabled={disabled} onClick={onBookings}>Granska provbokningarna</Button>}
           <Button type="button" ref={previewButton} variant={harKonflikter ? 'default' : 'outline'} disabled={disabled}
-            onClick={() => void forhandsgranska()}>{harKonflikter ? 'Visa krockarna i förslaget' : 'Förhandsgranska grundschemat'}</Button>
+            onClick={() => void forhandsgranska()}>{salprov ? 'Pröva salbyte' : harKonflikter ? 'Visa krockarna i förslaget' : 'Förhandsgranska grundschemat'}</Button>
+          {salprov && <Button type="button" variant="outline" disabled={disabled} onClick={salprov.onKeep}>Behåll nuvarande schema</Button>}
         </>}
     </div>
     {!!hinder.bokningarMedHinder?.length && <ul aria-label="Provbokningar som behöver ses över" className="divide-y divide-border rounded-md border border-border bg-card text-foreground">
@@ -93,7 +95,7 @@ export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef,
       <DialogContent finalFocus={previewButton} showCloseButton={false} className="max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{harKonflikter ? 'Förhandsgranskning av schemaförslaget' : 'Förhandsgranskning av grundschemat'}</DialogTitle>
-          <DialogDescription>{harKonflikter ? 'De röda raderna visar berörda pass och provdagar i beräkningen som stannade.'
+          <DialogDescription>{salprov ? 'Välj ett pass och jämför salarna på det aktuella datumet.' : harKonflikter ? 'De röda raderna visar berörda pass och provdagar i beräkningen som stannade.'
             : 'Här visas undervisningspassen före provdagarnas ändringar.'} Förhandsgranskningen sparar inget.</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 space-y-3 overflow-y-auto">
@@ -101,7 +103,7 @@ export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef,
           {visning?.status === 'fel' && <p role="alert">Grundschemat kunde inte förhandsgranskas. Stäng och försök igen.</p>}
           {visning?.status === 'klar' && <Grundschema schema={grundschemaFranForslag(visning.forslag)}/>}
           {visning?.status === 'fryst' && <>
-            {harKonflikter && <Provkonflikter conflicts={konflikter} bookingNames={bokningsnamn}
+            {harKonflikter && <Provkonflikter conflicts={konflikter} bookingNames={bokningsnamn} salprov={salprov}
               onOpenBooking={id => { stang(); onBooking(id); }}/>}
             {hinder.grundschema && (harKonflikter ? <details className="rounded-lg border border-border p-3">
               <summary className="cursor-pointer font-medium">Visa grundschemat</summary><Grundschema schema={hinder.grundschema}/>

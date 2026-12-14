@@ -388,7 +388,8 @@ function kalenderForProv() {
       exceptions: {}, groupDays: {}, shortWeeks: {}, frameVersionId: null, contentHash: 'synthetic', decidedOn: '2026-03-18', history: [] } };
 }
 
-test('första beräkningen läser provplan, deltagare och kalender innan motorn och levererar en samlad plan utan att skriva', async () => {
+test('första beräkningen läser provplan, deltagare och kalender innan motorn och levererar en samlad plan utan att skriva', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T08:00:00Z') });
   reset(); bokatProv(); kalenderForProv();
   const villkor = medSalregister(), input = scope(villkor);
   globalThis.__schemaSkolsalar = { document: { nasta: 3, salar: villkor.salregister.salar } };

@@ -31,6 +31,7 @@ const coverage: SchemaPublicationCoverage = { digest: 'sha256:' + 'a'.repeat(64)
 async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = true) {
   const server = {
     statusReads: 0,
+    report: { ...coverage, continuity: { asOf: '2026-12-14', compared: [], losses: [], example: null } } as SchemaPublicationCoverage,
     previews: 0,
     calculations: 0,
     commands: [] as Command[],
@@ -67,7 +68,7 @@ async function setup(page: Page, drafts: SchemaDraftTestServer, canPublish = tru
       server.previews++;
       if (server.tjanstDraftVersion) return route.fulfill({ headers, status: 409, json: { code: 'conflict',
         details: { reason: 'schema_publication_tjanst_not_published', tjanstVersionNo: server.tjanstDraftVersion } } });
-      return route.fulfill({ headers, json: { publication: null, coverage } });
+      return route.fulfill({ headers, json: { publication: null, coverage: server.report } });
     }
     expect(input.coverageDigest).toBe(coverage.digest);
     server.commands.push(input);
@@ -258,6 +259,54 @@ test('Granskaren utan publiceringsmandat kan läsa publiceringsstatus', async ({
   expect(server.commands).toHaveLength(0);
 });
 
+test('Granska visar vårens bortfall per elev och stoppar publicering tills kontrollen går igenom', async ({ page, schemaDraftServer }) => {
+  const server = await setup(page, schemaDraftServer);
+  const groupId = crypto.randomUUID();
+  const before = ['2027-01-11', '2027-02-01', '2027-03-08'].map((on, i) =>
+    ({ lessonId: 'pass-2', originalOn: i === 0 ? '2027-01-08' : on, on, startMin: 540 }));
+  const day = [
+    { room: null, proposed: false, label: 'Svenska som andraspråk nivå 1', lessonId: 'pass-2', originalOn: '2027-01-08', startMin: 540 },
+    ...[false, true].map(proposed => ({ room: null, proposed, label: 'Engelska nivå 1', lessonId: 'pass-3', originalOn: '2027-01-11', startMin: 645 })),
+  ];
+  server.report = { ...coverage, pupils: [], levelsWithoutPublishedLesson: 0, continuity: {
+    asOf: '2026-12-14', example: null, compared: [{ term: 'vt', period: 'vt', revision: 18, publicationId: crypto.randomUUID() }],
+    losses: ['Alfa', 'Beta'].map(name => ({ name: 'Syntetisk elev ' + name, pupilId: crypto.randomUUID(), placementId: crypto.randomUUID(),
+      levelId: crypto.randomUUID(), attemptId: crypto.randomUUID(), groupId, groupLabel: 'SvA BF26', classLabel: 'BF26',
+      term: 'vt', reason: 'lost', label: 'Svenska som andraspråk nivå 1', firstOn: before[0].on, before, after: [], day })),
+  } };
+  await calculate(page);
+  await publishButton(page).click();
+  const region = panel(page).getByRole('region', { name: 'Återstående ämnespass', exact: true });
+  await expect(region.getByRole('alert')).toContainText('2 elever förlorar alla återstående pass');
+  await expect(region).toContainText('VT 2027 · version 18');
+  await expect(region.getByText('3 → 0 pass')).toHaveCount(2);
+  await expect(panel(page).getByRole('button', { name: /^Fortsätt/u })).toHaveCount(0);
+  await expect(panel(page).getByText(/Inga luckor/u)).toHaveCount(0);
+  await region.getByText('Visa tillfällena i båda versionerna').click();
+  await expect(region.getByText(/Flyttat från 8 jan/u)).toBeVisible();
+  await region.getByText(/Visa elevens ämnespass den 11 jan/u).first().click();
+  await expect(region.getByText('10:45 · Engelska nivå 1').first()).toBeVisible();
+  await expect(region.getByRole('link', { name: 'Öppna gruppen' })).toHaveAttribute('href',
+    '/?vy=undervisningsgrupper&planeringsskola=' + scope.unitId + '&planeringslasar=2026&fran=schemakontroll&grupp=' + groupId + '&datum=2027-01-11');
+  expect(server.commands).toEqual([]);
+  expect(await region.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  server.report.continuity!.losses = server.report.continuity!.losses.map(row => ({ ...row, reason: 'partial', after: before.slice(1) }));
+  await panel(page).getByRole('button', { name: 'Kontrollera eleverna igen' }).click();
+  await expect(region.getByText('3 → 2 pass')).toHaveCount(2);
+  await expect(region.getByRole('alert')).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Fortsätt trots uppföljningar' })).toBeVisible();
+  server.report.continuity!.losses = [];
+  server.report.continuity!.example = { name: 'Syntetisk elev Beta', on: '2027-01-11',
+    day: day.slice(1).map(p => ({ ...p, room: p.proposed ? 'Sal 8' : 'Sal 4' })) };
+  await panel(page).getByRole('button', { name: 'Kontrollera eleverna igen' }).click();
+  await expect(region).toContainText('Ingen minskning hittades');
+  await region.getByText(/Förhandsvisa första ändrade elevdagen/u).click();
+  await expect(region.getByText(/Engelska nivå 1 · Sal 4/u)).toBeVisible();
+  await expect(region.getByText(/Engelska nivå 1 · Sal 8/u)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Fortsätt till publicering' })).toBeVisible();
+  expect(server.commands).toEqual([]);
+});
+
 test('Publicering visar vilken tjänstefördelning som behöver fastställas', async ({ page, schemaDraftServer }) => {
   const server = await setup(page, schemaDraftServer);
   server.tjanstDraftVersion = 3;
@@ -367,4 +416,47 @@ test('En ny ändring i tjänstefördelningen stoppar kopplingen och läser om ut
   expect(schemaDraftServer.drafts.get(draftKey)).toEqual(ineligible);
   expect(schemaDraftServer.saves).toEqual([]);
   expect(server.calculations).toBe(0);
+});
+
+test('historik och tidigare tid prövas innan en ny revision sparas, publicerat lämnas orört', async ({ page, schemaDraftServer }) => {
+  const prior = crypto.randomUUID();
+  await page.route('**/api/lasar/nationella-prov/lasa', route => route.fulfill({ headers, json: {
+    ...route.request().postDataJSON(), register: null, underlag: { gallerGymnasiet: true, deltagare: [], salar: [], vakter: [], skoldagar: null },
+  } }));
+  await page.route('**/api/schema/datum', route => {
+    const input = route.request().postDataJSON() as SchemaDatumRequest;
+    return route.fulfill({ headers, json: { contractVersion: input.contractVersion, grundFingerprint: input.grundFingerprint,
+      fingerprint: proposal.fingerprint, datedOverrides: input.datedOverrides,
+      checkedDates: [...new Set([...input.dates, ...input.datedOverrides.flatMap(d => [d.originalDate, d.date])])].sort(), violations: [], total: 0, timeChanges: [] } });
+  });
+  const originalDate = '2027-05-04';
+  const original = schemaDatumOriginal(proposal, { lesson: 'pass-4', originalDate })!;
+  const after = { title: original.lesson.title, lessonId: 'pass-4', term: 'vt', on: originalDate, originalOn: originalDate,
+    startMin: original.lesson.startMin!, duration: original.length, teachers: ['Provlärare'], classes: ['BF26'], roomName: null, room: null, editable: true, locked: false };
+  const before = { ...after, startMin: after.startMin - 10 };
+  await page.route('**/api/schema/utkast/historik', route => route.fulfill({ headers, json: {
+    ...route.request().postDataJSON(), versions: [], references: [{ publicationId: prior, period: 'vt', revision: 1, terms: ['vt'] }],
+    rows: [{ kind: 'moved', before, after }], stale: false, unavailable: false, activities: false, conditionsChanged: false,
+  } }));
+  const server = await setup(page, schemaDraftServer);
+  await calculate(page);
+  const history = page.getByRole('region', { name: 'Versionshistorik' });
+  await history.getByRole('button', { name: 'Jämför versioner' }).click();
+  await expect(history).toContainText('VT · Publicerat 1');
+  await history.getByRole('button', { name: 'Jämför dagen 2027-05-04' }).click();
+  await expect(history.getByRole('heading', { name: 'Publicerat · 1 pass' })).toBeVisible();
+  await history.getByRole('button', { name: 'Stäng dagen' }).click();
+  const tries = schemaDraftServer.saves.length;
+  const testTime = history.getByRole('button', { name: 'Pröva tidigare tid' });
+  await testTime.click();
+  await expect(history).toContainText('Tidigare tid fungerar');
+  await history.getByRole('button', { name: 'Behåll utkastet' }).click();
+  expect(schemaDraftServer.saves).toHaveLength(tries);
+  await testTime.click();
+  await history.getByRole('button', { name: 'Spara 1 tillfälle i utkastet' }).click();
+  await expect(history).toContainText('Utkast 2');
+  expect(schemaDraftServer.saves).toHaveLength(tries + 1);
+  expect(schemaDraftServer.saves.at(-1)?.datedOverrides).toEqual([{ lesson: 'pass-4', originalDate, date: originalDate,
+    startMin: before.startMin, durationMin: before.duration, room: null }]);
+  expect(server.commands).toHaveLength(0);
 });

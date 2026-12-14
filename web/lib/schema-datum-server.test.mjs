@@ -73,12 +73,16 @@ const fake = globalThis.__schemaDatumServerTest = {
     if (sql.includes('public.schema_publication_coverage')) {
       assert.equal(state.inTransaction, true);
       return [{ result: { digest: 'sha256:' + (state.changedCoverage ? 'b' : 'a').repeat(64), pupilsChecked: 0,
+        ...(sql.includes('_coverage_preview') && !state.missingContinuity ? { continuity: { asOf: '2026-12-14', compared: [], losses: [], example: null } } : {}),
         pupilsWithoutPublishedLessons: 0, pupilsWithoutStudyPlan: 0, levelsWithoutPublishedLesson: 0, unresolvedLevels: 0, pupils: [] } }];
     }
     if (sql.includes('public.schema_publication(')) {
       const input = values[0];
       if (input.unitId !== id(1)) throw Object.assign(Error('scope denied'), { code: '42501' });
       if (input.action === 'publish') {
+        assert.match(input.coverageDigest, /^sha256:[a-f0-9]{64}$/u);
+        if (state.lostLessons || state.changedCoverage) throw Object.assign(Error('school year rechecked'),
+          { code: '40001', hint: state.lostLessons ? 'schema_publication_continuity_blocked' : 'schema_publication_coverage_changed' });
         const { unitId, schoolYear, period, draftId, revision, contentHash } = input;
         state.publication = { unitId, schoolYear, period, draftId, revision, contentHash, id: id(120), publishedAt: '2026-11-20T12:00:00.000Z' };
         state.tracks = input.tracks;
@@ -124,6 +128,11 @@ const fake = globalThis.__schemaDatumServerTest = {
     if (state.changeDuringDatedValidation && problem.id.startsWith('datum-')) state.sourceChanged = true;
     if (state.engineFailure) throw new SchemaEngineError('schema_engine_unreachable');
     state.competitor?.();
+    if (state.dubbelbokad && problem.id === 'datum-2026-11-02') {
+      const par = placements.filter(p => p.room === 'sal-2' && p.startMin === 480);
+      if (par.length === 2) return { violations: [{ code: 'room_clash', message: 'Provsal B är dubbelbokad.',
+        lessons: par.map(p => p.lesson), resources: ['sal-2'] }], metrics: { studentGapMin: 0, teacherGapMin: 0 } };
+    }
     const violation = state.violation || problem.id === state.violationDay || state.weeklyViolation && !problem.id.startsWith('datum-');
     return { violations: violation ? [{ code: 'room_clash', message: `${placements[0].lesson} krockar i provsalen.`, lessons: [placements[0].lesson], resources: ['sal-1'] }] : [], metrics: { studentGapMin: 0, teacherGapMin: 0 } };
   },
@@ -312,7 +321,14 @@ test('publicering använder bara aktuell sparad revision och exakta Gy25-källor
   const checked = await preview.json();
   assert.equal(checked.publication, null);
   assert.equal(checked.coverage.digest, coverageDigest);
+  assert.deepEqual(checked.coverage.continuity, { asOf: '2026-12-14', compared: [], losses: [], example: null });
   assert.equal(state.publication, undefined);
+  state.lostLessons = true;
+  const blocked = await publicering(request(publication));
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).details.reason, 'schema_publication_continuity_blocked');
+  assert.equal(state.publication, undefined);
+  state.lostLessons = false;
   state.changedCoverage = true;
   const changed = await publicering(request(publication));
   assert.equal(changed.status, 409);
@@ -684,4 +700,56 @@ test('gemensam omräkning behåller en manuell datumflytt och väljer resurser p
   assert.equal(state.prov.salId, 'sal-2');
   assert.deepEqual(state.prov.vakter, [id(21)]);
   assert.deepEqual(state.prov.motorval, { sal: id(110), vakter: [{ ref: id(21), draftId: id(110) }] });
+});
+
+test('salskrock i nytt förslag kan rättas på rätt datum med samma tider, undantag, lås och provrevision', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T12:00:00Z') });
+  reset();
+  state.prov = provbokning();
+  const { unitId, schoolYear, period, grundFingerprint, villkor, placements } = input();
+  villkor.salregister = { nasta: 3, kalla: 'skola', arv: [...villkor.salar], salar: villkor.salar.map((name, i) => ({
+    id: 'sal-' + (i + 1), name, typ: 'Allmän sal', platser: 30, utrustning: [],
+  })) };
+  const manuell = state.fixture.change('2026-11-02');
+  const matte = placements.find(p => p.lesson === state.fixture.of('Matematik').id);
+  matte.startMin = 600;
+  const locks = [matte];
+  const initial = await sparaUtkast(request({ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period, commandId: id(109),
+    draftId: null, expectedRevision: 0, name: 'Syntetiskt utkast', basisVillkor: villkor, workingVillkor: villkor,
+    grundFingerprint, placements: placements.map(p => p.lesson === state.fixture.of('Historia').id ? { ...p, startMin: 660 } : p),
+    locks, datedOverrides: [manuell] }));
+  assert.equal(initial.status, 200, JSON.stringify(await initial.json()));
+  const saved = structuredClone(state.draft);
+  state.dubbelbokad = true;
+  const inputVal = { ...state.fixture.request, locks: { grundFingerprint, placements: locks } };
+  const preview = await nyttForslag(request({ ...inputVal, planeraProv: true, jamforSalar: true }));
+  const svar = await preview.json();
+  assert.equal(preview.status, 200, JSON.stringify(svar).slice(0, 450));
+  const { saljamforelse, forslag } = parseSchemaNyttProvForslag(svar, inputVal);
+  assert.equal(saljamforelse.fran, 'sal-2');
+  assert.equal(saljamforelse.hinder.datumkonflikter[0].pass.length, 2);
+  assert.equal(state.solves, 1);
+  assert.equal(state.provRevision, 1);
+  assert.deepEqual(state.draft, saved);
+  const plan = saljamforelse.alternativ.find(a => a.salbyte.till.lesson === manuell.lesson);
+  assert.deepEqual(plan.salbyte, { fran: 'sal-2', till: { ...manuell, room: 'sal-1' } });
+  const { draftId, expectedRevision, provrevision, sourceHash, resultHash, salbyte } = plan;
+  const save = { contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period, commandId: id(115), draftId, expectedRevision,
+    name: 'Syntetiskt utkast', basisVillkor: forslag.villkor, workingVillkor: forslag.villkor,
+    grundFingerprint, placements, locks, datedOverrides: [], intentional: [], activityTypes: [] };
+  const command = { save, prov: { provrevision, sourceHash, resultHash, salbyte } };
+  const fel = structuredClone(command);
+  fel.prov.salbyte.till.startMin += 5;
+  assert.equal((await sparaNyttForslag(request(fel))).status, 409);
+  assert.deepEqual(state.draft, saved);
+  const response = await sparaNyttForslag(request(command));
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(parseSchemaNyttProvSaveReply(body, command).revision, 2);
+  assert.deepEqual(state.draft.document.datedOverrides.find(p => p.lesson === manuell.lesson), salbyte.till);
+  assert.deepEqual(state.draft.document.locks, locks);
+  assert.deepEqual(state.draft.document.placements, placements);
+  assert.equal(state.solves, 1);
+  assert.equal((await sparaNyttForslag(request(command))).status, 200);
+  assert.equal(state.draft.revision, 2);
 });
