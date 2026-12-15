@@ -268,7 +268,7 @@ Att alla pass har tid betyder inte att salarna är klara.
 
 ## Planera gymnasiets nationella prov
 
-Öppna **Schema → Förbered → Aktiviteter och nationella prov**. Provplanen sparas för vald skola och valt läsår. Du kan börja innan det finns ett schemautkast. I [Läsår & skoldagar](./lasar-och-skoldagar.md#planera-gymnasiets-nationella-prov) kan du välja delprov, få deltagarförslag och förhandsgranska bokningarna i samma provplan.
+Öppna **Schema → Förbered → Prov och aktiviteter**. Provplanen sparas för vald skola och valt läsår. Du kan börja innan det finns ett schemautkast. I [Läsår & skoldagar](./lasar-och-skoldagar.md#planera-gymnasiets-nationella-prov) kan du välja delprov, få deltagarförslag och förhandsgranska bokningarna i samma provplan.
 
 1. Följ länken **Provdatum hos Skolverket** och kontrollera datum, provtid och delprov. Om provdatumen för läsåret ännu saknas, lämna provplanen öppen för genomgång.
 2. Välj **Planera prov** och ange provets namn och dagen du kontrollerade provunderlaget. Välj **Fast provtid** för prov som börjar kl. 09.00 på en bestämd dag, eller **Inom en provperiod** för en tid som skolan väljer inom perioden.
@@ -286,9 +286,23 @@ Provrutan visar tid och deltagare på bokningsdatumet i **Vecka** eller **Datumi
 
 När rektor väljer **Räkna om schemat** eller **Ta fram schemaförslag** ingår periodens bokade nationella prov. Motorn prövar i första hand lediga och lämpliga salar och provvakter från undervisningen som ställs in. Manuella provval gäller. I **Granska** ser du ersatt undervisningstid per undervisning. Välj **Använd förslaget** för att spara placeringarna, ersättningstillfällena och provresurserna tillsammans.
 
-Om en krock stoppar beräkningen väljer du **Visa krockarna i förslaget**. Berörda pass visas i rött med datum och orsak. Samma uppföljning finns under **Förbered → Underlag** medan resultatet är aktuellt. Om kontrollen gäller hela datumet visas orsaken vid det datumet. Välj **Öppna provbokningen** när en viss bokning är kopplad till krockraden. Det sparade utkastet ligger kvar när beräkningen stannar.
+Om en krock stoppar beräkningen väljer du **Visa krockarna i förslaget**. Berörda pass visas i rött med datum och orsak. Flera avvikelser kan gälla samma prov eller lektion. Samma uppföljning finns under **Förbered → Underlag** medan resultatet är aktuellt. Om kontrollen gäller hela datumet visas orsaken vid det datumet. Öppna den berörda provbokningen direkt från krockraden när den är känd. Du kan också välja **Granska provbokningarna** även om schemaunderlaget har ändrats. Det sparade utkastet ligger kvar när beräkningen stannar.
 
 Välj **Öppna provförslag** i listan eller vid provveckan om du vill pröva proven med det befintliga veckoschemat.
+
+### Byt bara sal och provvakter för valda prov
+
+Som rektor kan du planera om en eller flera bokningar i ett sparat schema. Datum, provtider, deltagare, lektioner, lås och tidigare lektionsflyttar ligger kvar. Övriga prov behåller sina bokningar.
+
+1. Välj **Planera om valda prov…** vid meddelandet om en stoppad beräkning. Du hittar också knappen under **Lägg schema → Bokade nationella prov** eller **Förbered → Prov och aktiviteter** när inget sådant meddelande visas.
+2. Markera de prov du vill ändra. Inget är förvalt. Även manuellt valda salar och provvakter kan ersättas. Varje prov behåller antalet provvakter eller får en provvakt om det saknar bemanning.
+3. Välj **Granska nya salar och provvakter**. Jämför **Nu** med **Förslag**. Samma sal eller provvakt kan föreslås igen. Välj **Ändra urval** för att gå tillbaka eller **Avbryt** för att lämna bokningarna som de är.
+4. Har starttiden passerat visas en varning. Kontrollera de markerade proven och bekräfta under listan att du vill ändra provplanen i efterhand.
+5. Välj **Spara sal och provvakter**. Valen för de markerade proven blir automatiska när du sparar. Om du saknar sparbesked väljer du **Hämta aktuella provbokningar** och kontrollerar vad som sparats.
+
+Om provet krockar med elevernas undervisning kan ett byte av sal och provvakter vara otillräckligt. Granska datumet och öppna provbokningen från meddelandet. Om ett valt prov hindrar förslaget kan du avmarkera det och pröva resten. Ingen del av urvalet sparas när kontrollen stoppar förslaget.
+
+Om underlaget har ändrats måste de sparade lektionerna fortfarande gå att kontrollera. Omplaneringen räknar inte om veckoschemat. Ett tidigare stoppat schemaförslag och varningen om ändrat underlag behöver följas upp separat.
 
 ### Granska provförslaget
 

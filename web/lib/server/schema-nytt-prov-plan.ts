@@ -87,7 +87,7 @@ export function nyttSchemaProvGrundschema(forslag: SchemaForslag, underlag: Sche
 type Krockkod = 'aktivitet_krock' | 'prov_krock_med_undervisning';
 type Krock = { tillfalle: SchemaDatumTillfalle; bokningIds: Set<string>; kod: Krockkod };
 
-function laggTillKrock(krockar: Map<string, Krock>, tillfalle: SchemaDatumTillfalle, bokningIds: string[], kod: Krockkod) {
+export function laggTillKrock(krockar: Map<string, Krock>, tillfalle: SchemaDatumTillfalle, bokningIds: string[], kod: Krockkod) {
   const key = `${kod}:${tillfalle.key}`, tidigare = krockar.get(key);
   if (tidigare) {
     for (const id of bokningIds) tidigare.bokningIds.add(id);
@@ -96,7 +96,7 @@ function laggTillKrock(krockar: Map<string, Krock>, tillfalle: SchemaDatumTillfa
   }
 }
 
-async function raknaMedBokningshinder(indata: SchemaProvBerakningIndata) {
+export async function raknaMedBokningshinder(indata: SchemaProvBerakningIndata) {
   const vakthinder = new Map<string, SchemaLastVaktHinder[]>();
   const krockar = new Map<string, Krock>();
   const result = await schemaProvBerakning({ ...indata,
@@ -110,7 +110,7 @@ async function raknaMedBokningshinder(indata: SchemaProvBerakningIndata) {
   return { result, bokningarMedHinder, krockar };
 }
 
-function provDatumkonflikter(underlag: SchemaUnderlag, forslag: SchemaForslag, beraknat: Awaited<ReturnType<typeof raknaMedBokningshinder>>,
+export function provDatumkonflikter(underlag: SchemaUnderlag, forslag: SchemaForslag, beraknat: Awaited<ReturnType<typeof raknaMedBokningshinder>>,
   overrides: SchemaDatumAndring[], violations: SchemaDatumAvvikelse[] = []): SchemaNyttProvDatumkonflikt[] {
   const etikett = passetiketter(underlag), andringar = new Map(overrides.map(a => [schemaDatumNyckel(a), a]));
   const pass = new Map(forslag.lessons.map(l => [l.id, l]));

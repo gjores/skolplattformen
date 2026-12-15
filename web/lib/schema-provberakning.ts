@@ -25,6 +25,11 @@ export type SchemaProvBerakningIndata = {
   lastaPass?: string[];
   tidigasteErsattning?: string;
   befintligtSchema?: boolean;
+  /** Endast dessa prov får resurser. Övriga prov och daterade aktiviteter reserverar sina befintliga resurser. */
+  resursomval?: {
+    antalVakter: ReadonlyMap<string, number>;
+    aktiviteter: readonly import('./schema-daterad-aktivitet.ts').SchemaDateradAktivitet[];
+  };
   borttagnaTillfallen?: ReadonlySet<string>;
   validate: (problem: SchemaProblem, placements: SchemaPlacement[]) => Promise<SchemaCheck>;
   onLastVaktHinder?: (bokningId: string, hinder: SchemaLastVaktHinder) => void;
@@ -107,36 +112,44 @@ function fordelaProvresurser<T>(urval: Resursurval<T>[], resursId: (resurs: T) =
     maxKvar[i] = maxKvar[i + 1] + (basta ? poangFor(basta.prioritet) : 0);
   }
   const upptagna = new Map<string, Bokning[]>();
-  const valda = Array<T | null>(antal).fill(null);
-  let basta = [...valda], bastaPoang = 0, steg = 0;
-  function sok(index: number, poang: number) {
+  // Sök även efter alla vaktplatser i samma omgång. Egen stack håller anropsdjupet
+  // konstant med upp till 200 prov och 20 vakter per prov. Sista valet är tom plats.
+  const valda = Array<number>(antal).fill(-1);
+  let basta = [...valda], bastaPoang = 0, steg = 0, index = 0, poang = 0;
+  while (index >= 0) {
     if (poang > bastaPoang) {
       basta = [...valda];
       bastaPoang = poang;
     }
-    if (poang + maxKvar[index] <= bastaPoang || steg >= MAX_RESURSSTEG_PER_DAG) return;
-    steg++;
+    if (steg >= MAX_RESURSSTEG_PER_DAG || bastaPoang === maxKvar[0]) break;
+    if (index === antal || poang + maxKvar[index] <= bastaPoang || valda[index] === ordnade[index].alternativ.length) {
+      if (index < antal) valda[index] = -1;
+      if (--index < 0) break;
+      const fore = ordnade[index].alternativ[valda[index]];
+      if (fore) {
+        upptagna.get(resursId(fore.resurs))!.pop();
+        poang -= poangFor(fore.prioritet);
+      }
+      continue;
+    }
+    if (valda[index] === -1) steg++;
     const { status, alternativ } = ordnade[index];
-    for (const { resurs, prioritet } of alternativ) {
-      const id = resursId(resurs), bokningar = upptagna.get(id) ?? [];
+    const val = alternativ[++valda[index]];
+    if (val) {
+      const id = resursId(val.resurs), bokningar = upptagna.get(id) ?? [];
       if (bokningar.some(b => overlap(b, status, rast))) continue;
       bokningar.push(status);
       upptagna.set(id, bokningar);
-      valda[index] = resurs;
-      sok(index + 1, poang + poangFor(prioritet));
-      valda[index] = null;
-      bokningar.pop();
-      if (steg >= MAX_RESURSSTEG_PER_DAG) return;
+      poang += poangFor(val.prioritet);
     }
-    sok(index + 1, poang);
+    index++;
   }
-  sok(0, 0);
-  return ordnade.map(({ status }, index) => ({ status, resurs: basta[index] }));
+  return ordnade.map(({ status, alternativ }, i) => ({ status, resurs: alternativ[basta[i]]?.resurs ?? null }));
 }
 
 /** Bokningens tid ligger fast. Förhandsgranskningen räknar provtiden separat och sparar inga ändringar. */
 export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis, datedOverrides, bokningar, salar, vakter, lastaPass = [], tidigasteErsattning,
-  befintligtSchema, borttagnaTillfallen, validate, onLastVaktHinder, onKvarvarandeKrock }: SchemaProvBerakningIndata): Promise<SchemaProvBerakningResultat> {
+  befintligtSchema, resursomval, borttagnaTillfallen, validate, onLastVaktHinder, onKvarvarandeKrock }: SchemaProvBerakningIndata): Promise<SchemaProvBerakningResultat> {
   if (!bokningar.length) return { bokningar: [], bortfall: [], ersattningar: [] };
   const kalender = forslag.time.calendar;
   if (!kalender) throw new SchemaDatumError('schema_datum_calendar_missing');
@@ -187,7 +200,7 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
   const salurval = new Map<string, Resursurval<Provsal>[]>();
   const vakturval = new Map<string, Resursurval<Vakt>[]>();
   for (const tentamen of prov) {
-    if (!tentamen.dag || !tentamen.elever.size) continue;
+    if (!tentamen.dag || !tentamen.elever.size || resursomval && !resursomval.antalVakter.has(tentamen.bokning.id)) continue;
     const { bokning, status } = tentamen;
     if (prov.some(annat => annat !== tentamen && annat.status.datum === status.datum && provTidOverlappar(annat.status, status) && shares(annat.elever, tentamen.elever))) {
       status.problem.push('provkrock');
@@ -203,7 +216,7 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
         onKvarvarandeKrock?.(tillfalle, [bokning.id], 'aktivitet_krock');
         continue;
       }
-      const flyttbar = !befintligtSchema && !overrideNycklar.has(tillfalle.key) && !fastPass.has(tillfalle.lesson.id);
+      const flyttbar = !befintligtSchema && !resursomval && !overrideNycklar.has(tillfalle.key) && !fastPass.has(tillfalle.lesson.id);
       if (!flyttbar && !status.problem.includes('last_pass_krock')) status.problem.push('last_pass_krock');
       const ref = refs.get(tillfalle.lesson.id);
       if (!ref) throw new SchemaDatumError('schema_datum_source_unknown');
@@ -213,17 +226,19 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
 
   for (const tentamen of prov) {
     const { bokning, status } = tentamen;
-    if (!tentamen.dag || !tentamen.elever.size) continue;
+    if (!tentamen.dag || !tentamen.elever.size || resursomval && !resursomval.antalVakter.has(tentamen.bokning.id)) continue;
     const vecka = schemaWeekday(status.datum), gap = tentamen.dag.problem.rules.break_min;
     const pass = passPerDag.get(status.datum) ?? [];
     const frigorda = pass.filter(p => bortfall.get(p.tillfalle.key)?.flyttbar);
     const upptagna = pass.filter(p => !bortfall.get(p.tillfalle.key)?.flyttbar);
     const andraProv = prov.filter(annat => annat !== tentamen && annat.status.datum === status.datum);
-    const salLedig = (sal: SchemaSal) => oppet(underlag.villkor, 'sal', sal.name, vecka, status)
+    const aktiviteter = resursomval?.aktiviteter.filter(a => a.date === status.datum && overlap({ startMin: a.startMin, slutMin: a.endMin }, status));
+    const salLedig = (sal: SchemaSal) => !aktiviteter?.some(a => a.resources?.roomId === sal.id) && oppet(underlag.villkor, 'sal', sal.name, vecka, status)
       && !upptagna.some(p => p.tillfalle.lesson.roomId !== null && p.tillfalle.lesson.roomId === salnummer.get(sal.id) && partKrock(p, 'rooms', tentamen))
       && !andraProv.some(p => p.bokning.salId === sal.id && overlap(p.status, status));
     const vaktTillatenTid = (ref: string) => oppet(underlag.villkor, 'larare', ref, vecka, status);
-    const vaktUtanKrock = (ref: string) => !upptagna.some(p => p.pass.teachers.some(id => underlag.teacherRefs[id] === ref) && partKrock(p, 'teachers', tentamen))
+    const vaktUtanKrock = (ref: string) => !aktiviteter?.some(a => a.resources?.teacherRef === ref)
+      && !upptagna.some(p => p.pass.teachers.some(id => underlag.teacherRefs[id] === ref) && partKrock(p, 'teachers', tentamen))
       && !andraProv.some(p => p.bokning.vakter.includes(ref) && overlap(p.status, status, gap));
     const aktiva = valjbaraVakter(vakter, status.datum);
     const salLamplig = (sal: SchemaSal): sal is Provsal => sal.platser !== null && sal.platser >= status.deltagare && salLedig(sal);
@@ -267,9 +282,12 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
     if (resurs) status.sal = { id: resurs.id, name: resurs.name };
     else status.problem.push('sal_saknas');
   }
-  for (const urval of vakturval.values()) for (const { status, resurs } of fordelaProvresurser(urval, vakt => vakt.ref, underlag.problem.rules.break_min)) {
-    if (resurs) status.vakter = [resurs];
-    else status.problem.push('vakt_saknas');
+  for (const urval of vakturval.values()) {
+    const platser = resursomval ? urval.flatMap(rad => Array<Resursurval<Vakt>>(resursomval.antalVakter.get(rad.status.id) ?? 1).fill(rad)) : urval;
+    for (const { status, resurs } of fordelaProvresurser(platser, vakt => vakt.ref, underlag.problem.rules.break_min)) {
+      if (resurs) status.vakter.push(resurs);
+      else if (!status.problem.includes('vakt_saknas')) status.problem.push('vakt_saknas');
+    }
   }
 
   const ersattningar: SchemaDatumAndring[] = [], ersatt = new Set<string>();
@@ -391,5 +409,6 @@ export async function schemaProvBerakning({ plan, underlag, forslag, datedBasis,
     }
     undervisning.set(ref, rad);
   }
-  return { bokningar: prov.map(p => p.status), bortfall: [...undervisning.values()], ersattningar };
+  const redovisa = resursomval ? prov.filter(p => resursomval.antalVakter.has(p.bokning.id)) : prov;
+  return { bokningar: redovisa.map(p => p.status), bortfall: [...undervisning.values()], ersattningar };
 }

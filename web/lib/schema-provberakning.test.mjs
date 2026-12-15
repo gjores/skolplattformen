@@ -80,6 +80,20 @@ test('samtidiga prov fördelar om en frigjord lärare om det krävs för att bå
   assert.ok(result.bortfall.every(row => row.ersattMin === row.bortfallMin));
 });
 
+test('omval fördelar samtliga vaktplatser tillsammans när överlappande prov har olika bemanning', async () => {
+  const fixture = datumFixture({ year: true });
+  fixture.datedBasis.placements.push({ id: id(91), pupilId: id(81), startsOn: '2026-07-01', endsOn: null });
+  fixture.datedBasis.classMemberships.push({ placementId: id(91), pupilId: id(81), classId: id(11), startsOn: '2026-07-01', endsOn: null });
+  fixture.underlag.villkor.egna.push(
+    { slag: 'larare', ref: id(20), typ: 'tillaten', days: [0], startMin: 660, endMin: 780 },
+    { slag: 'larare', ref: id(22), typ: 'tillaten', days: [0], startMin: 720, endMin: 840 });
+  const bokningar = [prov(101, { startMin: 660, slutMin: 780 }), prov(102, { mal: { slag: 'klass', ref: id(11) }, startMin: 720, slutMin: 840 })];
+  const resursomval = { antalVakter: new Map([[id(101), 2], [id(102), 1]]), aktiviteter: [] };
+  const result = await schemaProvBerakning(input(fixture, { bokningar, resursomval, befintligtSchema: true, vakter: [vakt(20), vakt(21), vakt(22)] }));
+  assert.deepEqual(result.bokningar.map(b => [b.vakter.map(v => v.ref), b.problem]), [[[id(20), id(21)], []], [[id(22)], []]]);
+  assert.deepEqual(result.ersattningar, []);
+});
+
 test('en lektion som bara möter provets starttid ställs inte in av schemats rastvillkor', async () => {
   const fixture = datumFixture({ year: true });
   const lesson = fixture.of('Matematik'), original = schemaDatumOriginal(fixture.f, { lesson: lesson.id, originalDate: dag });

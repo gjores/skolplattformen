@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -16,8 +16,9 @@ type Visning = { status: 'laddar' | 'fel' | 'fryst' } | { status: 'klar'; forsla
 type Grund = NonNullable<SchemaNyttProvHinder['grundschema']>;
 const dagar = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag'];
 
-export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef, onBookings, onBooking, onBasis, onSessionLost, salprov }: {
+export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef, onBookings, onBooking, onBasis, onSessionLost, salprov, omval, namn }: {
   salprov?: Salprov;
+  omval?: ReactNode; namn?: ReadonlyMap<string, string>;
   hinder: SchemaNyttProvHinder; request: SchemaForslagRequest; solveTimeMs: SchemaSolveTimeMs; disabled: boolean;
   headingRef: Ref<HTMLHeadingElement>; onBookings: () => void;
   onBooking: (ref: string, resurs?: 'sal' | 'provvakt') => void; onBasis: () => void; onSessionLost: () => void;
@@ -29,7 +30,9 @@ export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef,
   const foreProv = hinder.unplaced !== undefined;
   const konflikter = hinder.datumkonflikter ?? [];
   const harKonflikter = konflikter.length > 0;
-  const bokningsnamn = new Map(hinder.bokningarMedHinder?.map(b => [b.id, `${b.namn} · ${b.deltagarnamn}`]));
+  const bokningsnamn = new Map(namn);
+  for (const b of hinder.bokningarMedHinder ?? []) bokningsnamn.set(b.id, `${b.namn} · ${b.deltagarnamn}`);
+  const dagarMedHinder = [...new Set(konflikter.map(k => k.datum))].sort();
 
   function stang() {
     controller.current?.abort();
@@ -55,28 +58,44 @@ export function Provhinder({ hinder, request, solveTimeMs, disabled, headingRef,
     }
   }
 
-  return <section className="valplan-alert min-w-0 space-y-3">
+  return <section className="min-w-0 space-y-3 rounded-lg border border-border border-s-4 border-s-destructive bg-card p-4 text-card-foreground">
     <div role="alert" className="space-y-2">
-      <h3 ref={headingRef} tabIndex={-1} className="font-semibold">{salprov ? 'Två pass behöver samma sal i det nya förslaget' : foreProv ? 'Grundschemat behöver ses över' : 'Provplaneringen behöver ses över'}</h3>
+      <h3 ref={headingRef} tabIndex={-1} className="font-semibold text-destructive">{salprov ? 'Två pass behöver samma sal i det nya förslaget' : foreProv ? 'Grundschemat behöver ses över' : 'Provplaneringen behöver ses över'}</h3>
       {foreProv ? <p>{hinder.unplaced
         ? `${hinder.unplaced} pass saknar tid. Provbokningarna prövas när undervisningspassen har fått tider.`
         : 'Underlaget gav inga undervisningspass att placera. Kontrollera tjänstefördelningen och valda villkor.'}</p> : <>
-        <p>{salprov ? 'Det sparade schemat är oförändrat. Du kan pröva en annan sal för bara ett tillfälle.' : 'Grundschemat gick att lägga.'}</p>
+        <p>{salprov ? 'Det sparade schemat är oförändrat. Du kan pröva en annan sal för bara ett tillfälle.' : 'Veckans pass fick tider. Kontrollen av provdagar och ersättningslektioner stoppade förslaget.'}</p>
         <ul className="list-disc space-y-1 pl-5">
           {hinder.resourceIssues > 0 && <li>{hinder.resourceIssues} av {hinder.bookings} provbokningar behöver ses över.</li>}
           {hinder.remainingMinutes > 0 && <li>{hinder.remainingMinutes} minuter undervisning återstår att ersätta.</li>}
-          {hinder.dateIssues > 0 && <li>{hinder.dateIssues} {hinder.dateIssues === 1 ? 'datumavvikelse återstår' : 'datumavvikelser återstår'} efter kontrollen.</li>}
+          {hinder.dateIssues > 0 && <li>{hinder.dateIssues} {hinder.dateIssues === 1 ? 'avvikelse gäller ett enskilt datum.' : 'avvikelser gäller enskilda datum. Flera kan gälla samma prov eller lektion.'}</li>}
         </ul>
       </>}
-      <p>Beräkningen stannade före sparandet.</p>
+      <p className="text-sm text-muted-foreground">Inga ändringar har sparats i schemat eller provplanen.</p>
     </div>
+    {!salprov && harKonflikter && <div className="divide-y divide-border rounded-md border border-border">
+      {dagarMedHinder.slice(0, 3).map(datum => {
+        const poster = konflikter.filter(k => k.datum === datum);
+        const berorda = [...new Set(poster.flatMap(k => k.pass.map(p => [p.titel, p.deltagarnamn].filter(Boolean).join(' · '))))];
+        return <div key={datum} className="grid gap-1 px-3 py-2 text-sm sm:grid-cols-[10rem_1fr]">
+          <time className="font-medium" dateTime={datum}>{schemaDateText(datum)}</time>
+          <div className="min-w-0"><p>{poster[0].meddelande}</p>
+            {berorda.length > 0 && <p className="text-muted-foreground">{berorda.slice(0, 2).join(' / ')}{berorda.length > 2 && ` och ${berorda.length - 2} till`}</p>}
+          </div>
+        </div>;
+      })}
+      {dagarMedHinder.length > 3 && <p className="px-3 py-2 text-sm">Ytterligare {dagarMedHinder.length - 3} datum i förhandsgranskningen.</p>}
+    </div>}
+    {!salprov && !foreProv && harKonflikter && !konflikter.some(k => k.bokningIds.length) && !hinder.resourceIssues &&
+      <p className="text-sm">Kontrollen pekar inte ut en viss provbokning. Granska passen som krockar innan du väljer prov.</p>}
     <div className="flex flex-wrap gap-2">
       {foreProv
-        ? <Button type="button" disabled={disabled} onClick={onBasis}>Kontrollera schemaunderlaget</Button>
+        ? <><Button type="button" disabled={disabled} onClick={onBasis}>Kontrollera schemaunderlaget</Button>{omval}</>
         : <>
-          {!salprov && <Button type="button" disabled={disabled} onClick={onBookings}>Granska provbokningarna</Button>}
           <Button type="button" ref={previewButton} variant={harKonflikter ? 'default' : 'outline'} disabled={disabled}
             onClick={() => void forhandsgranska()}>{salprov ? 'Pröva salbyte' : harKonflikter ? 'Visa krockarna i förslaget' : 'Förhandsgranska grundschemat'}</Button>
+          {omval}
+          {!salprov && <Button type="button" variant={harKonflikter ? 'outline' : 'default'} disabled={disabled} onClick={onBookings}>Granska provbokningarna</Button>}
           {salprov && <Button type="button" variant="outline" disabled={disabled} onClick={salprov.onKeep}>Behåll nuvarande schema</Button>}
         </>}
     </div>

@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module';
 import { SCHEMA_CONTRACT_VERSION } from './schema-contract.ts';
 import { datumFixture } from './schema-datum-fixture.mjs';
 import { parseSchemaDatumSvar } from './schema-datum.ts';
+import { parseSchemaProvresursForslag, parseSchemaProvresursKvitto } from './schema-provresurser.ts';
 import { parseSchemaProvforslagSvar } from './schema-provforslag.ts';
 import { parseSchemaNyttProvForslag, parseSchemaNyttProvSaveReply } from './schema-nytt-prov.ts';
 import { schemaDateradAktivitetsdefinition } from './schema-daterad-aktivitet.ts';
@@ -157,6 +158,7 @@ registerHooks({ load(url, context, next) {
 } });
 const { Deny } = await import('./server/db.ts'), { SchemaEngineError } = await import('./server/schemamotor.ts');
 const { POST } = await import('../app/api/schema/datum/route.ts');
+const { POST: provresurser } = await import('../app/api/schema/provresurser/route.ts');
 const { POST: provforslag } = await import('../app/api/schema/provforslag/route.ts');
 const { POST: tillampa } = await import('../app/api/schema/provforslag/tillampa/route.ts');
 const { POST: sparaUtkast } = await import('../app/api/schema/utkast/spara/route.ts');
@@ -535,6 +537,143 @@ function provbokning(override = {}) {
   return { id: id(101), datum: '2027-01-25', startMin: 480, slutMin: 540, namn: 'Syntetiskt läsprov', undervisning: `undervisning:${klass.needs[0].sourceKey}`,
     mal: { slag: 'klass', ref: klass.classId }, tidsval: 'period', salId: null, vakter: [], kontrolleradDatum: '2026-11-19', ...override };
 }
+async function resursunderlag(t, override = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T12:00:00.000Z') });
+  reset();
+  state.prov = provbokning({ datum: '2027-01-27', salId: 'sal-999', vakter: [id(998), id(999)], ...override });
+  const { unitId, schoolYear, period, grundFingerprint, villkor, placements } = input();
+  const response = await sparaUtkast(request({ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period, commandId: id(109),
+    draftId: null, expectedRevision: 0, name: 'Syntetiskt utkast', basisVillkor: villkor, workingVillkor: villkor,
+    grundFingerprint, placements, locks: [placements[0]], datedOverrides: [state.fixture.change('2026-11-04')] }));
+  assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  return { action: 'preview', unitId, schoolYear, period, draftId: state.draft.id, expectedRevision: state.draft.revision,
+    contentHash: state.draft.contentHash, provrevision: state.provRevision, bokningIds: [state.prov.id] };
+}
+
+async function granskaResurser(preview) {
+  const response = await provresurser(request(preview)), raw = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(raw));
+  const { tilldelningar, passeradeIds, ...grund } = parseSchemaProvresursForslag(raw, preview);
+  return { tilldelningar, passeradeIds, raw, apply: { ...grund, action: 'apply', commandId: id(120) } };
+}
+
+test('provresurser ändrar bara valda resurser och bevarar vaktantal, lås, utkast, datumflyttar och övriga prov', async t => {
+  const preview = await resursunderlag(t);
+  const annan = provbokning({ id: id(102), datum: state.prov.datum, mal: { slag: 'klass', ref: id(10) },
+    undervisning: 'undervisning:annan', salId: 'sal-1', vakter: [id(20)] });
+  state.extraProvs = [annan, provbokning({ id: id(103), datum: '2027-01-28' }),
+    provbokning({ id: id(104), datum: '2027-01-29', salId: 'sal-2', vakter: [id(20), id(21)], motorval: { sal: state.draft.id } })];
+  const före = structuredClone(state.prov), övriga = structuredClone(state.extraProvs), utkast = structuredClone(state.draft);
+  // Ändrade elevkluster ger ett annat grundfingeravtryck. Den daterade kontrollen använder aktuella deltagare.
+  state.fixture.basis.members.pupils.push({ id: id(81), classIds: [id(11)] });
+  state.fixture.datedBasis.placements.push({ id: id(91), pupilId: id(81), startsOn: '2026-07-01', endsOn: null });
+  state.fixture.datedBasis.classMemberships.push({ placementId: id(91), pupilId: id(81), classId: id(11), startsOn: '2026-07-01', endsOn: null });
+  const { apply, raw, tilldelningar } = await granskaResurser(preview);
+  assert.deepEqual(tilldelningar, [{ id: state.prov.id, salId: 'sal-2', vakter: [id(21), id(22)] }]);
+  assert.throws(() => parseSchemaProvresursForslag({ ...raw, tilldelningar: [] }, preview));
+  assert.throws(() => parseSchemaProvresursForslag({ ...raw, tilldelningar: [{ ...tilldelningar[0], vakter: [id(20), id(20)] }] }, preview));
+  assert.throws(() => parseSchemaProvresursForslag(raw, { ...preview, bokningIds: [annan.id] }));
+  assert.deepEqual(state.prov, före);
+  assert.equal(state.provRevision, 1);
+  assert.deepEqual(state.draft, utkast);
+  const response = await provresurser(request(apply)), body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.deepEqual(parseSchemaProvresursKvitto(body, apply), { commandId: apply.commandId, draftId: utkast.id, revision: 1, provrevision: 2 });
+  assert.throws(() => parseSchemaProvresursKvitto({ ...body, revision: 2 }, apply));
+  assert.deepEqual(state.prov, { ...före, ...tilldelningar[0], motorval: { sal: utkast.id, vakter: [id(21), id(22)].map(ref => ({ ref, draftId: utkast.id })) } });
+  assert.deepEqual(state.extraProvs, övriga);
+  assert.deepEqual(state.draft, utkast);
+  assert.equal(state.solves, 0);
+  assert.equal((await provresurser(request(apply))).status, 409);
+  assert.equal(state.provRevision, 2);
+});
+
+test('provresurser avvisar fel urval, roll, källbyte, manipulerad granskning och partiell sparning', async t => {
+  const preview = await resursunderlag(t);
+  const { apply, tilldelningar } = await granskaResurser(preview);
+  const före = structuredClone(state.prov), draft = structuredClone(state.draft);
+  for (const extra of [{ bokningIds: [] }, { bokningIds: [id(101), id(101)] }, { tilldelningar }, { datedOverrides: [] }]) {
+    assert.equal((await provresurser(request({ ...apply, ...extra }))).status, 400);
+  }
+  assert.equal((await nyttForslag(request({ ...state.fixture.request, planeraProv: true, omplaneraProv: { provrevision: 1, bokningIds: [id(101)] } }))).status, 400);
+  for (const extra of [{ expectedRevision: 2 }, { provrevision: 2 }, { bokningIds: [id(101), id(199)] },
+    { resultHash: apply.sourceHash }, { sourceHash: apply.resultHash }]) {
+    assert.equal((await provresurser(request({ ...apply, ...extra }))).status, 409);
+  }
+  assert.equal((await provresurser(request({ ...apply, unitId: id(2) }))).status, 403);
+  state.role = 'administrator';
+  assert.equal((await provresurser(request(preview))).status, 403);
+  assert.equal((await provresurser(request(apply))).status, 403);
+  state.role = 'rektor'; state.noMfa = true;
+  assert.equal((await provresurser(request(apply))).status, 403);
+  state.noMfa = false;
+  assert.equal((await provresurser(request(apply, { Origin: 'https://annan.example.test' }))).status, 403);
+  state.sourceChanged = true;
+  assert.equal((await provresurser(request(apply))).status, 409);
+  state.sourceChanged = false;
+  state.auditFailsAction = 'schema_provresurser_saved';
+  assert.equal((await provresurser(request(apply))).status, 500);
+  assert.deepEqual(state.prov, före);
+  assert.equal(state.provRevision, 1);
+  assert.deepEqual(state.draft, draft);
+});
+
+test('provresurser granskar påbörjade prov på nytt och flyttar aldrig en krockande lektion', async t => {
+  const preview = await resursunderlag(t, { datum: '2027-01-25' });
+  const draft = structuredClone(state.draft);
+  const krock = await provresurser(request(preview));
+  assert.equal(krock.status, 409);
+  const { details } = await krock.json();
+  assert.ok(details.bokningarMedHinder[0].problem.includes('last_pass_krock'));
+  assert.ok(details.datumkonflikter.some(d => d.kod === 'prov_krock_med_undervisning'));
+  assert.ok(details.datumkonflikter.every(d => d.bokningIds.includes(state.prov.id)));
+  assert.deepEqual(state.draft, draft);
+  state.prov.datum = '2027-01-27';
+  state.extraProvs = [provbokning({ id: id(102), datum: '2026-11-18' })];
+  preview.bokningIds.push(id(102));
+  const { apply, passeradeIds, raw } = await granskaResurser(preview);
+  assert.deepEqual(passeradeIds, [id(102)]);
+  for (const fel of [[id(102), id(102)], [id(108)], null, undefined]) {
+    assert.throws(() => parseSchemaProvresursForslag({ ...raw, passeradeIds: fel }, preview));
+  }
+  t.mock.timers.setTime(new Date('2027-01-27T07:00:00.000Z').getTime());
+  const tidigare = await provresurser(request(apply));
+  assert.equal(tidigare.status, 409);
+  assert.equal((await tidigare.json()).details.reason, 'schema_provforslag_changed');
+  assert.equal(state.provRevision, 1);
+  const ny = await granskaResurser(preview);
+  assert.deepEqual(ny.passeradeIds, [id(101), id(102)]);
+  assert.equal(ny.apply.sourceHash, apply.sourceHash);
+  assert.notEqual(ny.apply.resultHash, apply.resultHash);
+  assert.equal((await provresurser(request(ny.apply))).status, 200);
+  assert.equal(state.provRevision, 2);
+  assert.deepEqual(state.draft, draft);
+  assert.equal(state.solves, 0);
+});
+
+test('provresurser reserverar aktivitetens sal och lärare, pekar ut klasskrock och minskar aldrig antalet vakter', async t => {
+  const preview = await resursunderlag(t);
+  const aktivitet = { id: id(106), name: 'Syntetisk friluftsdag', date: state.prov.datum, startMin: 480, endMin: 540,
+    classRefs: [id(10)], credit: null, cancelled: [], moves: [], credits: [], resources: { roomId: 'sal-1', teacherRef: id(20) } };
+  state.draft.document.datedActivities = [aktivitet];
+  state.draft.contentHash = preview.contentHash = await schemaDraftHash(state.draft.document);
+  const { tilldelningar } = await granskaResurser(preview);
+  assert.deepEqual(tilldelningar, [{ id: id(101), salId: 'sal-2', vakter: [id(21), id(22)] }]);
+  state.prov.vakter.push(id(997));
+  const brist = await provresurser(request(preview));
+  assert.equal(brist.status, 409);
+  assert.ok((await brist.json()).details.bokningarMedHinder[0].problem.includes('vakt_saknas'));
+  state.prov.vakter.pop();
+  aktivitet.classRefs = [id(11)];
+  state.draft.contentHash = preview.contentHash = await schemaDraftHash(state.draft.document);
+  const krock = await provresurser(request(preview));
+  assert.equal(krock.status, 409);
+  const { details } = await krock.json();
+  assert.ok(details.datumkonflikter.some(d => d.kod === 'aktivitet_krock' && d.bokningIds.includes(state.prov.id)));
+  assert.equal(state.provRevision, 1);
+  assert.deepEqual(state.draft.document.datedActivities, [aktivitet]);
+});
+
 async function nyttProvkommando(commandId = id(107), period = 'lasar') {
   const requestInput = { ...state.fixture.request, period };
   const response = await nyttForslag(request({ ...requestInput, planeraProv: true }));
