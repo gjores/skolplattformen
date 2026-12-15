@@ -78,6 +78,12 @@ Kontrollen prövar klassen, inte varje elev. En elev kan alltså ha valt en kurs
 - **En klass som saknar block stoppar inte blocket.** Den står under **Att känna till**, och klassens elever kan inte välja förrän klassen ligger i ett block.
 - **Kurstid som skiljer sig från timplanens rad stoppar inte.** Den står också under **Att känna till**.
 
+### Rätta blocket från Elevval
+
+1. Om en kurs saknar undervisningstid väljer du **Ange tid för** följt av kursens namn. Markören hamnar i kursens HT-fält. Ange tid för HT, VT eller båda. Om en klass inte kan nå rätt poäng väljer du **Granska kursutbudet** och ser över vilka kurser klassen får läsa.
+2. Välj **Spara valbart block**. Om sparbeskedet uteblir väljer du **Kontrollera sparstatus** först.
+3. Välj **Tillbaka till elevval**. Vill du avstå från osparade ändringar kan du lämna dem här. Sista valdag och dina filter finns kvar medan blocket och elevvalet kontrolleras på nytt. Om fler uppgifter återstår kan du fortsätta med dem. När allt är klart väljer du själv **Öppna val**.
+
 ## Öppna elevvalet
 
 Öppna ett sparat block och välj **Elevval**.

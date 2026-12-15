@@ -11,6 +11,7 @@ import {
   type ExportField, type ExportPreview, type FieldOrigin, type NamedOption, type Placement, type PupilCard, type RegisterOptions, type Selection,
 } from '@/lib/pupil-register-model.ts';
 import { api, ApiError } from '@/lib/server-client.ts';
+import { reviewStillCurrent, type ReviewedChange } from '@/lib/study-plan-change-review.ts';
 import { useUnsavedChanges } from '@/lib/unsaved-changes.tsx';
 import MfaStepUpNotice from './mfa-step-up';
 
@@ -99,6 +100,7 @@ type ConflictState = { details: ConflictDetails; submitted: BasicsChange; items:
 
 export type ChangeDialogProps = {
   kind: ChangeKind | null;
+  review?: ReviewedChange;
   card: PupilCard;
   schoolYear: number;
   caseId: string | null;
@@ -152,11 +154,17 @@ function initialValues(kind: ChangeKind | null, card: PupilCard, today: string):
 
 export function PupilChangeDialog(props: ChangeDialogProps) {
   const { kind } = props;
+  const review = kind === 'class' && props.review?.target.kind === 'class_move' ? props.review : undefined;
+  const reviewedClass = review?.target.kind === 'class_move' ? review.target.classId : undefined;
   // Kortet när dialogen öppnades. Omläsningar under dialogen ändrar inte utgångsläget
   // för inmatningen; de jämförs mot det för att upptäcka andras ändringar.
   const [original] = useState(props.card);
   const [base, setBase] = useState(props.card);
-  const [values, setValues] = useState<Values>(() => initialValues(kind, props.card, props.today));
+  const [values, setValues] = useState<Values>(() => ({
+    ...initialValues(kind, props.card, props.today),
+    ...(reviewedClass && review ? { classId: reviewedClass, startsOn: review.impact.comparedOn } : {}),
+  }));
+  const [reviewChanged, setReviewChanged] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [summary, setSummary] = useState<string | null>(null);
   const [mfa, setMfa] = useState(false);
@@ -179,9 +187,13 @@ export function PupilChangeDialog(props: ChangeDialogProps) {
   useUnsavedChanges(`pupil-change-${props.epoch}`, kind !== null && (dirty || conflict !== null));
 
   const placement = targetPlacement(base, props.today);
-  const currentClass = currentClassOf(base, placement, props.today);
+  const currentClass = currentClassOf(base, placement, review?.impact.comparedOn ?? props.today);
   const educations = (props.options?.educations ?? []).filter(item => item.unitId === base.unitId);
   const classes = (props.options?.classes ?? []).filter(item => item.unitId === base.unitId);
+  const reviewInvalid = review && (reviewChanged || review.pupilId !== base.id || review.placementId !== placement?.id
+    || review.unitId !== base.unitId || review.impact.sources.pupilVersion !== base.version
+    || !classes.some(item => item.id === reviewedClass && item.id !== currentClass?.classId)
+    || review.impact.sources.classMembershipId !== (currentClass?.id ?? null));
   const educationName = (id: string | null | undefined) => educations.find(item => item.id === id)?.name ?? (id === base.educationId ? base.educationName : 'Utbildningens namn saknas');
   const className = (id: string | null | undefined) => classes.find(item => item.id === id)?.name ?? (id === base.classId ? base.className ?? 'Ingen klass' : 'Klassens namn saknas');
   const otherSchools = props.schools.filter(school => school.id !== base.unitId);
@@ -303,6 +315,10 @@ export function PupilChangeDialog(props: ChangeDialogProps) {
     const current = ++generation.current;
     setSaving(true); setSummary(null); setMfa(false);
     try {
+      if (review) {
+        if (reviewInvalid || !await reviewStillCurrent(review)) { setReviewChanged(true); return; }
+        if (current !== generation.current) return;
+      }
       const saved = await api.post<{ pupilId: string; version: number; warnings: string[] }>('/api/elever/andra', request);
       if (current !== generation.current) return;
       setConflict(null); setPeriod(null);
@@ -346,7 +362,7 @@ export function PupilChangeDialog(props: ChangeDialogProps) {
 
   async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !kind) return;
+    if (saving || !kind || reviewInvalid) return;
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) {
@@ -458,14 +474,17 @@ export function PupilChangeDialog(props: ChangeDialogProps) {
           </>}
           {kind === 'end-placement' && box('endsOn', 'Slutdatum (sista dag)', <DatePicker value={values.endsOn} disabled={busy} {...control('endsOn')} onValueChange={value => update('endsOn', value)} />)}
           {kind === 'class' && <>
-            {box('classId', 'Ny klass', <select value={values.classId} disabled={busy} {...control('classId')} onChange={event => update('classId', event.target.value)}><option value="">Välj klass</option>{classes.filter(item => item.id !== currentClass?.classId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>)}
-            {box('startsOn', 'Gäller från', <DatePicker value={values.startsOn} disabled={busy} {...control('startsOn')} onValueChange={value => update('startsOn', value)} />)}
+            {review && <p>Målklass och datum kommer från jämförelsen. Gå tillbaka till studieplanen för att jämföra andra uppgifter.</p>}
+            {reviewInvalid && <p role="alert" className="validation-warning">Underlaget har ändrats. Hämta aktuella uppgifter och jämför klassbytet igen innan du sparar.</p>}
+            {box('classId', 'Ny klass', <select value={values.classId} disabled={busy || !!review} {...control('classId')} onChange={event => update('classId', event.target.value)}><option value="">Välj klass</option>{classes.filter(item => item.id !== currentClass?.classId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>)}
+            {box('startsOn', 'Gäller från', <DatePicker value={values.startsOn} disabled={busy || !!review} {...control('startsOn')} onValueChange={value => update('startsOn', value)} />)}
             {classWarning && <Warning>{classWarning}</Warning>}
           </>}
           <div className="mandate-actions">
             {kind === 'end-placement' && <Button ref={keep} type="button" variant="outline" disabled={saving} onClick={() => close(false)}>Behåll placeringen</Button>}
-            <Button type="submit" disabled={busy || period !== null}>{saving ? 'Sparar…' : submitLabels[kind]}</Button>
-            {kind !== 'end-placement' && <DialogClose render={<Button type="button" variant="outline" disabled={saving} />}>Stäng utan att spara</DialogClose>}
+            <Button type="submit" disabled={busy || period !== null || reviewInvalid}>{saving ? 'Sparar…' : submitLabels[kind]}</Button>
+            {review ? <Button type="button" variant="outline" disabled={saving} onClick={() => close(!!reviewInvalid)}>Tillbaka till jämförelsen</Button>
+              : kind !== 'end-placement' && <DialogClose render={<Button type="button" variant="outline" disabled={saving} />}>Stäng utan att spara</DialogClose>}
           </div>
         </form>}
       </DialogContent>

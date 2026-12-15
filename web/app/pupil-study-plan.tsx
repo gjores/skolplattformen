@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { api, ApiError } from '@/lib/server-client.ts';
+import type { ContinueClassChange } from '@/lib/study-plan-change-review.ts';
 import {
   parseStudyPlanCommand, parseStudyPlanCommandReply, parseStudyPlanReadReply, parseStudyPlanStatusReply, STUDY_PLAN_CONTRACT_VERSION,
   type StudyPlanCalendarYear, type StudyPlanCommand, type StudyPlanCurrentReply, type StudyPlanDateEdit, type StudyPlanReadRequest, type StudyPlanReceipt, type StudyPlanScope,
@@ -20,6 +21,7 @@ import {
 } from '@/lib/study-plan-model.ts';
 import MfaStepUpNotice from './mfa-step-up';
 import PupilStudyPlanImpact from './pupil-study-plan-impact';
+import PupilStudyPlanSchedule, { type ScheduleReview } from './pupil-study-plan-schedule';
 import PupilSwedishSubject, { type IntakeStudyRow } from './pupil-swedish-subject';
 import { StudyPlanBatchDialog, type StudyPlanBatchRow } from './pupil-study-plan-batch';
 import {
@@ -39,7 +41,7 @@ type Props = {
   educationName: string;
   returnTo: string;
   onSessionLost: () => void;
-  onOpenClassChange?: () => void;
+  onOpenClassChange?: ContinueClassChange;
 };
 
 type ActionInput = StudyPlanCommand extends infer Command
@@ -154,7 +156,8 @@ function sortablePlannedDate(date: PlannedStudyDate, edge: 'start' | 'end', cale
   return edge === 'start' ? year?.vtStart ?? `${date.schoolYear + 1}-01-01` : year?.vtEnd ?? `${date.schoolYear + 1}-06-30`;
 }
 
-function LevelTable({ snapshot, calendar, suggestions, schedule, uncovered, on, today, placementStartsOn, placementEndsOn, canEdit, disabled, onPending, onSave, onActual }: {
+function LevelTable({ snapshot, calendar, suggestions, schedule, uncovered, on, today, placementStartsOn, placementEndsOn, canEdit, disabled, onPending, onSave, onActual, onCheck }: {
+  onCheck: (review: ScheduleReview) => void;
   snapshot: StudyPlanSnapshot; calendar: readonly StudyPlanCalendarYear[]; suggestions: readonly StudyPlanDateEdit[];
   schedule: readonly StudyPlanScheduleItem[];
   uncovered: readonly StudyPlanUncoveredItem[];
@@ -423,7 +426,7 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, uncovered, on, 
           const endDateId = editId + '-actual-end';
           const followUpButtonId = editId + '-follow-up';
           const followUpReasonId = editId + '-follow-up-reason';
-          const missingPassReasonId = editId + '-missing-pass-reason';
+          const reviewPasses = (trigger: HTMLElement) => onCheck({ level, label, period, attemptId: attempt.id, trigger });
           const unclearSchedule = scheduleGap?.reason === 'ambiguous_attempt' || scheduleGap?.reason === 'unsupported_level';
           const scheduleGapLabel = unclearSchedule ? 'Kontrollera schemakoppling' : 'Saknar publicerat ämnespass';
           const endEarliest = attempt.actual.start?.on && attempt.actual.start.on > placementStartsOn ? attempt.actual.start.on : placementStartsOn;
@@ -505,11 +508,8 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, uncovered, on, 
                   {timetable?.scheduledNow && <span className="status-badge whitespace-normal">Schemalagd nu</span>}
                   {scheduleGap && <Button type="button" variant="ghost"
                     className="status-badge warning h-auto min-h-[var(--control-height)] max-w-full justify-start whitespace-normal text-left"
-                    aria-label={scheduleGapLabel + ' för ' + label} aria-expanded={showRow} aria-controls={rowDetails}
-                    onClick={() => {
-                      setOpenRow({ key, mode: 'details' });
-                      requestAnimationFrame(() => document.getElementById(missingPassReasonId)?.focus());
-                    }}>{scheduleGapLabel}</Button>}
+                    aria-label={scheduleGapLabel + ' för ' + label} aria-haspopup="dialog" disabled={disabled || pending > 0}
+                    onClick={event => reviewPasses(event.currentTarget)}>{scheduleGapLabel}</Button>}
                   {overdueEnd && <Button id={followUpButtonId} type="button" variant="ghost"
                     className="status-badge warning h-auto min-h-[var(--control-height)] max-w-full justify-start whitespace-normal text-left"
                     aria-label={'Planerat slut passerat för ' + label} aria-expanded={showRow} aria-controls={rowDetails}
@@ -543,11 +543,12 @@ function LevelTable({ snapshot, calendar, suggestions, schedule, uncovered, on, 
                   <StudyPlanActualForm key="confirm-end" level={level} attempt={attempt} today={today} disabled={actualFormDisabled}
                     confirmEnd={{ dateId: endDateId, earliest: endEarliest, latest: placementEndsOn ?? undefined, onCancel: closeActual }} onRecord={onActual} />
                 </div> : <div className="grid min-w-0 gap-2 px-1">
-                  {scheduleGap && <div id={missingPassReasonId} tabIndex={-1}>
+                  {scheduleGap && <div className="space-y-2">
                     <p className="font-medium">{scheduleGap.reason === 'unsupported_level'
                       ? 'Den här aktiviteten behöver kontrolleras manuellt i det publicerade schemat.'
                       : 'Nivån saknar ett entydigt ämnespass i den publicerade delen av den planerade perioden.'}</p>
-                    <p>Kontrollera elevens klass eller undervisningsgrupp och passet i <strong>Schema → Granska</strong>.</p>
+                    <Button type="button" variant="outline" aria-haspopup="dialog" disabled={disabled || pending > 0}
+                      onClick={event => reviewPasses(event.currentTarget)}>Kontrollera publicerade pass</Button>
                   </div>}
                   {overdueEnd && <div className="grid min-w-0 gap-2">
                     <p className="font-medium" id={followUpReasonId} tabIndex={-1}>Planerat slut var <time dateTime={overdueEnd}>{overdueEnd}</time>.</p>
@@ -653,6 +654,8 @@ export default function PupilStudyPlan(props: Props) {
   const [notice, setNotice] = useState('');
   const [issues, setIssues] = useState<StudyPlanIssue[]>([]);
   const [swedish, setSwedish] = useState<IntakeStudyRow['swedish'] | null>(null);
+  const [groupRevision, setGroupRevision] = useState(0);
+  const [scheduleReview, setScheduleReview] = useState<ScheduleReview | null>(null);
   const readSwedish = useCallback((row: IntakeStudyRow) => setSwedish(row.swedish), []);
   const [uncertain, setUncertain] = useState<{ command: StudyPlanCommand; checked: boolean } | null>(null);
   const nextRequest = useRef<AbortController | null>(null);
@@ -842,9 +845,9 @@ export default function PupilStudyPlan(props: Props) {
     {!read && !busy && !requiresMfa && <Button variant="outline" className="w-fit" onClick={() => void run(reload)}>Hämta aktuell version</Button>}
     {read && <>
       {!history && read.basisStatus !== 'unsupported' && <div className="rounded-lg border border-border p-3">
-        <PupilSwedishSubject unitId={unitId} pupilId={pupilId} placementId={placementId} on={initialOn}
+        <PupilSwedishSubject unitId={unitId} pupilId={pupilId} placementId={placementId} on={initialOn} groupRevision={groupRevision}
           disabled={!writable || disabled || periodsPending} returnTo={props.returnTo} onSessionLost={onSessionLost}
-          onRead={readSwedish} onSaved={row => { readSwedish(row); void run(reload); }} />
+          onGroupChanged={() => void run(reload)} onRead={readSwedish} onSaved={row => { readSwedish(row); void run(reload); }} />
         {updateSwedish && <div className="mt-3 space-y-2"><p className="text-sm">Det bekräftade svenskämnet kan läggas in i elevens befintliga utkast.</p>
           {!!read.swedishLevels?.length && <ul className="grid gap-1 text-sm" aria-label="Nivåer som läggs in">
             {read.swedishLevels.map(level => <li key={`${level.subjectCode}-${level.itemCode}`}>{level.label} · {level.points} poäng</li>)}
@@ -894,7 +897,7 @@ export default function PupilStudyPlan(props: Props) {
               schedule={history ? [] : read.schedule?.filter(item => item.revision === snapshot.revision) ?? []}
               uncovered={history ? [] : read.uncoveredSchedule?.filter(item => item.revision === snapshot.revision) ?? []}
               on={on} today={today} placementStartsOn={props.placementStartsOn} placementEndsOn={props.placementEndsOn}
-              canEdit={Boolean(canEdit)} disabled={disabled} onPending={setPeriodsPending}
+              canEdit={Boolean(canEdit)} disabled={disabled} onPending={setPeriodsPending} onCheck={setScheduleReview}
               onSave={dates => snapshot.state === 'current' && read.canMakeCurrent
                 ? submit({ action: 'update_planned_dates', payload: { dates } })
                 : submit({ action: 'prepare_draft', payload: { dates } })}
@@ -933,8 +936,17 @@ export default function PupilStudyPlan(props: Props) {
           </ul>
         </section>}
       </div>}
+      {snapshot && scheduleReview && <PupilStudyPlanSchedule scope={scope} on={initialOn} snapshot={snapshot}
+        review={scheduleReview} returnTo={props.returnTo} onSessionLost={onSessionLost} fallbackFocus={() => title.current}
+        onClose={changed => {
+          setScheduleReview(null);
+          if (changed) setGroupRevision(value => value + 1);
+          void run(reload);
+        }} />}
       <PupilStudyPlanImpact key={(read.current?.planId ?? 'ingen') + '/' + (read.current?.revision ?? 0)} scope={scope}
         initialOn={initialOn} placementStartsOn={props.placementStartsOn} placementEndsOn={props.placementEndsOn}
+        returnTo={props.returnTo} disabled={disabled || periodsPending || editor || !!history || !writable}
+        onChanged={() => { setGroupRevision(value => value + 1); void run(reload); }}
         onSessionLost={onSessionLost} onOpenClassChange={props.onOpenClassChange} />
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent className="pupil-register-dialog" initialFocus={cancel} finalFocus={() => publishButton.current ?? title.current}>

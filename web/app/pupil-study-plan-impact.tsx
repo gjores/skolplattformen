@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { api, ApiError } from '@/lib/server-client.ts';
+import { groupYear, type ContinueClassChange, type ReviewedChange } from '@/lib/study-plan-change-review.ts';
+import StudyGroupMemberDialog, { type StudyGroupMemberTarget } from './study-group-member-dialog';
 import {
   parseStudyPlanReadReply, parseStudyPlanReadRequest, type StudyPlanImpact, type StudyPlanImpactOption,
   type StudyPlanImpactTarget, type StudyPlanOptionsReply, type StudyPlanScope,
@@ -17,7 +18,10 @@ type Props = {
   placementStartsOn: string;
   placementEndsOn: string | null;
   onSessionLost: () => void;
-  onOpenClassChange?: () => void;
+  onOpenClassChange?: ContinueClassChange;
+  onChanged: () => void;
+  returnTo: string;
+  disabled: boolean;
 };
 
 const control = 'min-h-[var(--control-height)]';
@@ -97,7 +101,7 @@ function Compared({ impact, on, options, target }: {
   </div>;
 }
 
-export default function PupilStudyPlanImpact({ scope, initialOn, placementStartsOn, placementEndsOn, onSessionLost, onOpenClassChange }: Props) {
+export default function PupilStudyPlanImpact({ scope, initialOn, placementStartsOn, placementEndsOn, onSessionLost, onOpenClassChange, onChanged, returnTo, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [on, setOn] = useState(initialOn);
   const [options, setOptions] = useState<StudyPlanOptionsReply | null>(null);
@@ -106,7 +110,10 @@ export default function PupilStudyPlanImpact({ scope, initialOn, placementStarts
   const [groupId, setGroupId] = useState('');
   const [membershipId, setMembershipId] = useState('');
   const [endsOn, setEndsOn] = useState('');
-  const [result, setResult] = useState<{ target: StudyPlanImpactTarget; impact: StudyPlanImpact } | null>(null);
+  const [result, setResult] = useState<ReviewedChange | null>(null);
+  const [memberTarget, setMemberTarget] = useState<StudyGroupMemberTarget | null>(null);
+  const changed = useRef(false);
+  const optionsButton = useRef<HTMLButtonElement>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const current = useRef<AbortController | null>(null);
@@ -134,7 +141,7 @@ export default function PupilStudyPlanImpact({ scope, initialOn, placementStarts
         setOptions(reply);
         if (reply.status === 'unavailable') setMessage('Underlag saknas för valt datum.');
       } else if (reply.view === 'impact') {
-        if (reply.status === 'compared') setResult({ target: reply.target, impact: reply.impact });
+        if (reply.status === 'compared') setResult(reply);
         else setMessage('Underlag saknas för den valda ändringen.');
       }
     } catch (error) {
@@ -172,6 +179,25 @@ export default function PupilStudyPlanImpact({ scope, initialOn, placementStarts
     && (kind !== 'group_move' || !membership || item.groupId !== membership.groupId));
   const group = groups.find(item => item.groupId === groupId);
   const target = chosenTarget();
+  function returnToComparison(saved: boolean) {
+    setMemberTarget(null);
+    clearResult();
+    setOptions(null);
+    setMessage(saved ? 'Uppgiften är sparad. Hämta aktuella alternativ om du vill jämföra fler ändringar.'
+      : 'Hämta aktuella alternativ och jämför igen innan du sparar.');
+    requestAnimationFrame(() => optionsButton.current?.focus());
+    if (saved) onChanged();
+  }
+  function reviewGroup(review: ReviewedChange) {
+    const target = review.target;
+    if (target.kind === 'class_move') return;
+    const id = target.kind === 'group_add' ? null : target.membershipId;
+    const groupId = target.kind === 'group_add' ? target.groupId : review.impact.sources.groups.find(row => row.membershipId === id)?.groupId;
+    if (!groupId) { returnToComparison(false); return; }
+    changed.current = false;
+    setMemberTarget({ unitId: scope.unitId, schoolYear: groupYear(review.on), groupId, membershipId: id,
+      pupilId: scope.pupilId, on: review.impact.comparedOn });
+  }
 
   return <section className="grid min-w-0 gap-3" aria-busy={busy}>
     <Button variant="outline" className="w-fit" aria-expanded={open} onClick={() => {
@@ -184,7 +210,7 @@ export default function PupilStudyPlanImpact({ scope, initialOn, placementStarts
         <div><label htmlFor={id + '-on'}>Jämförelsedatum</label>
           <Input id={id + '-on'} type="date" className={control} required min={placementStartsOn} max={placementEndsOn ?? undefined}
             value={on} onChange={event => changeDate(event.target.value)} /></div>
-        <Button variant="outline" type="submit" disabled={busy || !on}>Hämta alternativ</Button>
+        <Button ref={optionsButton} variant="outline" type="submit" disabled={busy || !on}>Hämta alternativ</Button>
       </form>
       {options?.status === 'available' && <form className="grid min-w-0 gap-2" onSubmit={event => {
         event.preventDefault(); if (target) void read('impact', target);
@@ -244,11 +270,14 @@ export default function PupilStudyPlanImpact({ scope, initialOn, placementStarts
       {result && <>
         <Compared impact={result.impact} target={result.target} on={on} options={items} />
         {result.target.kind === 'class_move' ? onOpenClassChange
-          ? <Button variant="outline" className="w-fit" onClick={onOpenClassChange}>Öppna klassbytet</Button>
-          : <p className="text-sm text-muted-foreground">Klassbytet registreras från Klasstillhörighet på elevkortet.</p>
-          : <Button variant="outline" className="w-fit" nativeButton={false} render={<Link href="/?vy=undervisningsgrupper" />}>
-            Öppna undervisningsgrupper
+          ? <Button variant="outline" className="w-fit" disabled={disabled} onClick={() => onOpenClassChange(result, returnToComparison)}>Öppna klassbytet</Button>
+          : <p className="text-sm text-muted-foreground">En person med rätt att ändra elevens klasstillhörighet kan registrera bytet på elevkortet.</p>
+          : <Button variant="outline" className="w-fit" disabled={disabled} onClick={() => reviewGroup(result)}>
+            {result.target.kind === 'group_move' ? 'Granska gruppbytet' : result.target.kind === 'group_end' ? 'Granska avslut' : 'Granska nytt medlemskap'}
           </Button>}
+        {memberTarget && <StudyGroupMemberDialog target={memberTarget} review={result} canEdit={!disabled} returnTo={returnTo}
+          returnLabel="Tillbaka till jämförelsen" onSessionLost={onSessionLost}
+          onChanged={() => { changed.current = true; }} onClose={() => returnToComparison(changed.current)} />}
       </>}
     </div>}
   </section>;

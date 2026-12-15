@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { api, ApiError } from '@/lib/server-client.ts';
 import { useUnsavedChanges } from '@/lib/unsaved-changes.tsx';
 import { parseValplanChoiceCommand, parseValplanChoiceRead, parseValplanChoiceReply, valplanClosestPoints, type ValplanBlockedCourse, type ValplanChoiceCommand, type ValplanChoicePupil, type ValplanChoiceRead, type ValplanChoiceState } from '@/lib/valplan-choice-contract.ts';
 import ElectiveParticipantBindings from './elective-participant-bindings';
+import type { ValplanIssueTarget } from './protected-valplaner';
 import MfaStepUpNotice from './mfa-step-up';
 
 export const VALPLAN_STATE_LABEL: Record<ValplanChoiceState | 'not_chosen', string> = { not_chosen: 'Ej valt', awaiting_guardian: 'Väntar på vårdnadshavare', guardian_declined: 'Avböjt av vårdnadshavare',
@@ -38,23 +39,39 @@ function message(error: unknown): string {
 }
 
 /** remaining: what Kontroll says is left. The database refuses the same opening. */
-type Props = { unitId: string; schoolYear: number; valplanId: string; scopeKey: string; remaining?: readonly string[]; onBack: () => void; onOpenGroups?: () => void; onSessionLost: () => void };
-export default function ProtectedValplanChoices({ unitId, schoolYear, valplanId, scopeKey, remaining = [], onBack, onOpenGroups, onSessionLost }: Props) {
-  const heading = useId();
+type Props = { unitId: string; schoolYear: number; valplanId: string; scopeKey: string; remaining?: { text: string; actions: { label: string; target: ValplanIssueTarget }[] }[];
+  onFix?: (target: ValplanIssueTarget) => void; checking?: boolean; unchecked?: boolean; onRecheck?: () => void;
+  review?: { generation: number; result: string } | null; onBack: () => void; onOpenGroups?: () => void; onSessionLost: () => void };
+export default function ProtectedValplanChoices({ unitId, schoolYear, valplanId, scopeKey, remaining = [], onFix, checking, unchecked, review, onRecheck, onBack, onOpenGroups, onSessionLost }: Props) {
+  const heading = useId(), summary = useRef<HTMLDivElement>(null);
   const [data, setData] = useState<ValplanChoiceRead | null>(null), [loadError, setLoadError] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [mfa, setMfa] = useState(false);
   const [pending, setPending] = useState<ValplanChoiceCommand | null>(null), [closesOn, setClosesOn] = useState('');
   const [stateFilter, setStateFilter] = useState(''), [classFilter, setClassFilter] = useState(''), [showAll, setShowAll] = useState(false);
   const [editing, setEditing] = useState<string | null>(null), [picked, setPicked] = useState<string[]>([]);
-  useUnsavedChanges(`valplan-choices-${valplanId}`, busy || pending !== null);
+  useUnsavedChanges(`navigation-block:valplan-choices-${valplanId}`, busy || pending !== null);
+  useUnsavedChanges(`valplan-choices-${valplanId}`, editing !== null);
+  const locked = busy || !!pending || !!checking;
+  const [readGeneration, setReadGeneration] = useState(0);
+  const reading = readGeneration !== (review?.generation ?? 0);
 
   const scope = useMemo(() => ({ unitId, schoolYear, valplanId }), [unitId, schoolYear, valplanId]);
   const failedRead = useEffectEvent((caught: unknown) => { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); });
   useEffect(() => {
     const controller = new AbortController();
-    api.post('/api/valplaner/val/lasa', scope, controller.signal).then(value => { setData(parseValplanChoiceRead(value, scope)); setLoadError(false); }).catch(caught => { if (!controller.signal.aborted) failedRead(caught); });
+    api.post('/api/valplaner/val/lasa', scope, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      const read = parseValplanChoiceRead(value, scope);
+      setData(read); setLoadError(false);
+      setClassFilter(id => read.classes.some(c => c.id === id) ? id : '');
+      if (review) {
+        setError(null);
+        requestAnimationFrame(() => { summary.current?.focus({ preventScroll: true }); summary.current?.scrollIntoView({ block: 'center' }); });
+      }
+    }).catch(caught => { if (!controller.signal.aborted) { setData(null); failedRead(caught); } })
+      .finally(() => { if (!controller.signal.aborted) setReadGeneration(review?.generation ?? 0); });
     return () => controller.abort();
-  }, [scope]);
+  }, [scope, review]);
   async function refresh() { setError(null); setPending(null); try { setData(parseValplanChoiceRead(await api.post('/api/valplaner/val/lasa', scope), scope)); setLoadError(false); } catch (caught) { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); } }
 
   /** The same command id is resent after a lost answer, so the database replays instead of acting twice. */
@@ -67,6 +84,7 @@ export default function ProtectedValplanChoices({ unitId, schoolYear, valplanId,
       if (caught instanceof ApiError && caught.status === 401) { onSessionLost(); return false; }
       if (caught instanceof ApiError && caught.code === 'mfa_required') { setPending(null); setMfa(true); setError('Verifiera inloggningen för att fortsätta.'); return false; }
       if (caught instanceof ApiError) setPending(null);
+      if (caught instanceof ApiError && command.action === 'open_round' && caught.reason?.startsWith('valplan_round_') && caught.reason !== 'valplan_round_date') onRecheck?.();
       setError(message(caught)); return false;
     } finally { setBusy(false); }
   }
@@ -90,23 +108,30 @@ export default function ProtectedValplanChoices({ unitId, schoolYear, valplanId,
   return <section className="valplan-card valplan-editor" aria-labelledby={heading}>
     <div className="section-heading"><h2 id={heading}>Elevval{data ? ` – ${data.valplanName}` : ''}</h2>
       <span className={round?.accepting ? 'status-badge success' : 'status-badge'}>{!round ? 'Inte öppnat' : round.accepting ? `Öppet till ${round.closesOn}` : 'Stängt'}</span></div>
-    <div className="valplan-actions"><Button variant="outline" disabled={busy} onClick={onBack}>Tillbaka till blocket</Button></div>
+    <div className="valplan-actions"><Button variant="outline" disabled={locked || !!editing} onClick={onBack}>Tillbaka till blocket</Button></div>
     {loadError && <div className="valplan-alert" role="alert"><p>Elevvalet kunde inte hämtas.</p><Button variant="outline" onClick={() => void refresh()}>Försök igen</Button></div>}
     {!data && !loadError && <p className="valplan-muted">Hämtar elevval…</p>}
-    {data && <>
+    {checking || reading && review ? <output>Kontrollerar block och elevval…</output> : review && !loadError && !unchecked &&
+      <div ref={summary} tabIndex={-1}><output className="valplan-notice">{review.result}</output></div>}
+    {data && !reading && !checking && !unchecked && <>
       <section className="valplan-section" aria-label="Valomgång">
         <h3>Valomgång</h3>
         <fieldset className="valplan-new"><legend>Bekräftelse av vårdnadshavare</legend>
           <p className="valplan-muted">{data.guardianConfirmation === null ? 'Ange om vårdnadshavare ska bekräfta valen. Inställningen gäller hela skolan och öppna val.' : data.guardianConfirmation ? 'Vårdnadshavare bekräftar elevens val innan skolan bekräftar.' : 'Vårdnadshavare bekräftar inte valen. Skolan bekräftar direkt.'}</p>
           <div className="valplan-actions">
-            <Button variant={data.guardianConfirmation === true ? 'secondary' : 'outline'} aria-pressed={data.guardianConfirmation === true} disabled={busy} onClick={() => void send(command('set_policy', { guardianConfirmation: true }), 'Vårdnadshavare bekräftar valen.')}>Vårdnadshavare bekräftar</Button>
-            <Button variant={data.guardianConfirmation === false ? 'secondary' : 'outline'} aria-pressed={data.guardianConfirmation === false} disabled={busy} onClick={() => void send(command('set_policy', { guardianConfirmation: false }), 'Vårdnadshavare behöver inte bekräfta.')}>Ingen bekräftelse</Button>
+            <Button variant={data.guardianConfirmation === true ? 'secondary' : 'outline'} aria-pressed={data.guardianConfirmation === true} disabled={locked} onClick={() => void send(command('set_policy', { guardianConfirmation: true }), 'Vårdnadshavare bekräftar valen.')}>Vårdnadshavare bekräftar</Button>
+            <Button variant={data.guardianConfirmation === false ? 'secondary' : 'outline'} aria-pressed={data.guardianConfirmation === false} disabled={locked} onClick={() => void send(command('set_policy', { guardianConfirmation: false }), 'Vårdnadshavare behöver inte bekräfta.')}>Ingen bekräftelse</Button>
           </div></fieldset>
         {remaining.length > 0 && <div className="validation-warning"><p>{round?.status === 'open' ? 'Valet är öppet, men Kontroll i blocket visar att något behöver rättas:' : 'Valet går inte att öppna förrän det som återstår under Kontroll i blocket är löst:'}</p>
-          <ul className="valplan-rows">{remaining.map(text => <li key={text}><small>{text}</small></li>)}</ul></div>}
-        {round?.status === 'open' ? <div className="valplan-actions"><Button variant="outline" disabled={busy} onClick={() => void send(command('close_round', { expectedRevision: round.revision }), 'Valet är stängt.')}>Stäng val</Button></div>
+          <ul className="valplan-rows">{remaining.map(({ text, actions }, index) => <li key={index} className="grid min-w-0 gap-2"><small>{text}</small>
+            {onFix && <div className="valplan-actions">{actions.map(({ label, target }) => <Button key={target.courseId ?? target.code}
+              className="h-auto max-w-full whitespace-normal text-left" variant="outline" disabled={locked || !!editing}
+              onClick={() => onFix(target)}>{target.code === 'time_missing' ? label : target.code === 'points_unreachable' || target.code === 'class_without_courses'
+                ? 'Granska kursutbudet' : target.code === 'no_courses' ? 'Lägg till kurs i blocket' : 'Granska klasserna'}</Button>)}</div>}
+          </li>)}</ul></div>}
+        {round?.status === 'open' ? <div className="valplan-actions"><Button variant="outline" disabled={locked} onClick={() => void send(command('close_round', { expectedRevision: round.revision }), 'Valet är stängt.')}>Stäng val</Button></div>
           : <><div className="valplan-open"><div className="protected-date-field"><label htmlFor={`${heading}-closes`}>Sista valdag</label><DatePicker id={`${heading}-closes`} value={closesOn} disabled={busy} onValueChange={setClosesOn}/></div>
-            <div className="valplan-actions"><Button variant={next === 'open' ? 'default' : 'outline'} disabled={busy || !closesOn || data.guardianConfirmation === null || remaining.length > 0} onClick={() => void send(command('open_round', { expectedRevision: round?.revision ?? 0, closesOn }), 'Valet är öppet för eleverna.')}>{round ? 'Öppna val igen' : 'Öppna val'}</Button></div></div>
+            <div className="valplan-actions"><Button variant={next === 'open' ? 'default' : 'outline'} disabled={locked || !closesOn || data.guardianConfirmation === null || remaining.length > 0} onClick={() => void send(command('open_round', { expectedRevision: round?.revision ?? 0, closesOn }), 'Valet är öppet för eleverna.')}>{round ? 'Öppna val igen' : 'Öppna val'}</Button></div></div>
             {data.guardianConfirmation === null ? <p className="valplan-muted">Ange först om vårdnadshavare ska bekräfta valen.</p> : !closesOn && <p className="valplan-muted">Välj sista valdag för att öppna valet.</p>}</>}
       </section>
 
@@ -144,7 +169,7 @@ export default function ProtectedValplanChoices({ unitId, schoolYear, valplanId,
           <p className={target !== null && pickedPoints !== target ? 'validation-warning' : 'valplan-muted'}>{target === null ? `${pickedPoints} p valda. Eleven ligger utanför blockets klasser.` : `${pickedPoints} av ${target} p valda. ${left < 0 ? `${-left} p för mycket.` : `${left} p kvar.`}`}</p>
           {target !== null && closest < target && <p className="validation-warning">Kurserna eleven kan välja räcker inte till {target} p. Närmast går {closest} p.</p>}
           <div className="valplan-actions">
-            <Button disabled={busy || !valid.length || target !== null && pickedPoints !== target} onClick={async () => { if (await send(command('record_choice', { pupilId: pupil.id, expectedChoiceRevision: pupil.choice?.revision ?? 0, courseIds: valid }), `Valet för ${pupil.name} är sparat.`)) setEditing(null); }}>Spara val</Button>
+            <Button disabled={locked || !valid.length || target !== null && pickedPoints !== target} onClick={async () => { if (await send(command('record_choice', { pupilId: pupil.id, expectedChoiceRevision: pupil.choice?.revision ?? 0, courseIds: valid }), `Valet för ${pupil.name} är sparat.`)) setEditing(null); }}>Spara val</Button>
             <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>Avbryt</Button></div></fieldset>; })()}
       </section>
 
@@ -152,9 +177,9 @@ export default function ProtectedValplanChoices({ unitId, schoolYear, valplanId,
         <h3>Grupper från valet</h3>
         <p className="valplan-muted">Bekräftade elever läggs i en grupp per kurs. Grupperna delas och justeras under Undervisningsgrupper. Ett ändrat val flyttar aldrig en elev från en befintlig grupp.</p>
         <div className="valplan-actions">
-          {ready.length > 0 && <Button variant={next === 'confirm' ? 'default' : 'outline'} disabled={busy} onClick={() => void confirmAll()}>Bekräfta alla klara ({ready.length})</Button>}
-          <Button variant={next === 'groups' ? 'default' : 'outline'} disabled={busy || !count('confirmed')} onClick={() => void send(command('create_groups', {}), g => `${g.created} nya grupper och ${g.added} elever tillagda.${g.notConfirmed ? ` ${g.notConfirmed} val är inte bekräftade och ingår inte.` : ''}`)}>Skapa grupper från valet</Button>
-          {onOpenGroups && <Button variant="outline" disabled={busy} onClick={onOpenGroups}>Öppna Undervisningsgrupper</Button>}
+          {ready.length > 0 && <Button variant={next === 'confirm' ? 'default' : 'outline'} disabled={locked} onClick={() => void confirmAll()}>Bekräfta alla klara ({ready.length})</Button>}
+          <Button variant={next === 'groups' ? 'default' : 'outline'} disabled={locked || !count('confirmed')} onClick={() => void send(command('create_groups', {}), g => `${g.created} nya grupper och ${g.added} elever tillagda.${g.notConfirmed ? ` ${g.notConfirmed} val är inte bekräftade och ingår inte.` : ''}`)}>Skapa grupper från valet</Button>
+          {onOpenGroups && <Button variant="outline" disabled={locked || !!editing} onClick={onOpenGroups}>Öppna Undervisningsgrupper</Button>}
         </div>
         {!count('confirmed') && <p className="valplan-muted">Bekräfta minst ett val först.</p>}
       </section>

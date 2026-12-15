@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/server-client.ts';
 import { useUnsavedChanges, useRequestConfirm, useRequestDiscard } from '@/lib/unsaved-changes.tsx';
@@ -15,6 +15,7 @@ import { planningYearLabel } from '@/lib/planning-year-model.ts';
 import { formatTime } from './tjanst-service-summary';
 import CatalogLevelSearch from './catalog-level-search';
 import MfaStepUpNotice from './mfa-step-up';
+import { TaskDialog } from './task-dialog';
 import ProtectedValplanChoices from './protected-valplan-choices';
 import './valplaner.css';
 
@@ -70,64 +71,98 @@ function message(error: unknown): string {
   return 'Sparandet kunde inte bekräftas. Kontrollera sparstatus innan du försöker igen.';
 }
 
-type RowTarget = { timplanId: string; rowKey: string; year: number };
-type Props = { unitId: string | null; schoolYear: number; scopeKey: string; initialValplanId?: string | null; initialRow?: RowTarget | null; onInitialUsed?: () => void; onOpenGroups?: () => void; onSessionLost: () => void };
+type RowTarget = { timplanId: string; rowKey: string; year: number; classId?: string };
+export type ValplanIssueTarget = { code: ValplanCheckItem['code']; courseId?: string; classId?: string };
+function matchesIssue(item: ValplanCheckItem, target: ValplanIssueTarget) {
+  return item.code === target.code && item.state === 'open' && (!target.courseId || item.courseIds.includes(target.courseId))
+    && (!target.classId || item.classIds.includes(target.classId));
+}
+function BlockEditor({ inDialog, onBack, children }: { inDialog: boolean; onBack: () => void; children: ReactNode }) {
+  return inDialog ? <TaskDialog title="Rätta blocket inför elevvalet" backLabel="Tillbaka till elevval" dirtyPrefix="valplan-block-" onClose={onBack}>
+    <div className="valplan-workspace">{children}</div>
+  </TaskDialog> : <>{children}</>;
+}
+type Props = { unitId: string | null; schoolYear: number; scopeKey: string; initialValplanId?: string | null; initialRow?: RowTarget | null; initialIssue?: ValplanIssueTarget | null; onInitialUsed?: () => void; onOpenGroups?: () => void; onSessionLost: () => void };
 export default function ProtectedValplaner(props: Props) {
   if (!props.unitId) return <section className="valplan-workspace"><div className="page-heading"><div><h1>Valbara block<span className="heading-dot">.</span></h1></div></div><p className="empty-state">Välj en skola för att se läsårets valbara block.</p></section>;
   return <Workspace key={`${props.scopeKey}-${props.unitId}-${props.schoolYear}`} {...props} unitId={props.unitId}/>;
 }
 
-function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, initialRow = null, onInitialUsed, onOpenGroups, onSessionLost }: Props & { unitId: string }) {
+function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, initialRow = null, initialIssue, onInitialUsed, onOpenGroups, onSessionLost }: Props & { unitId: string }) {
   const requestDiscard = useRequestDiscard(), requestConfirm = useRequestConfirm();
   const heading = useId(), work = useRef<HTMLDivElement>(null);
   const [data, setData] = useState<ValplanRead | null>(null), [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<string | null>(initialValplanId), [draft, setDraft] = useState<Valplan | null>(null), [time, setTime] = useState<TimeText>({});
+  const [repair, setRepair] = useState<ValplanIssueTarget | null>(null);
+  const [focus, setFocus] = useState<ValplanIssueTarget | null>(null);
+  const [review, setReview] = useState<{ generation: number; result: string } | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [mfa, setMfa] = useState(false);
   const [adding, setAdding] = useState(false), [language, setLanguage] = useState(''), [tried, setTried] = useState(false);
   const [pending, setPending] = useState<ValplanCommand | null>(null), [uncertain, setUncertain] = useState(false), [choices, setChoices] = useState(false), [classesOf, setClassesOf] = useState<string | null>(null), [addedNote, setAddedNote] = useState<string | null>(null);
   // A new plan is compared with its untouched start, so merely opening one does not block navigation.
   const [start, setStart] = useState<Valplan | null>(null);
   // A row with blocks of the same kind asks which one it joins before any draft exists.
-  const [pick, setPick] = useState<ValplanRowOption | null>(null);
+  const [pick, setPick] = useState<(ValplanRowOption & { focusClassId?: string }) | null>(null);
   const saved = data?.valplans.find(v => v.valplan.id === draft?.id)?.valplan ?? null;
-  const dirty = !!draft && JSON.stringify(withTime(draft, time)) !== JSON.stringify(saved ?? start);
-  useUnsavedChanges(`valplan-${unitId}-${schoolYear}`, dirty || busy);
+  const timeErrors = draft ? draft.courses.filter(c => parseTimplanMinuteInput(time[c.id]?.ht ?? '') === undefined || parseTimplanMinuteInput(time[c.id]?.vt ?? '') === undefined).map(c => c.id) : [];
+  const dirty = !!draft && (timeErrors.length > 0 || JSON.stringify(withTime(draft, time)) !== JSON.stringify(saved ?? start));
+  useUnsavedChanges(`valplan-block-${unitId}-${schoolYear}`, dirty);
+  useUnsavedChanges('navigation-block:valplan', busy || uncertain);
 
   async function load(): Promise<ValplanRead | null> {
     setLoadError(false);
     try { const value = parseValplanRead(await api.post('/api/valplaner/lasa', { unitId, schoolYear }), { unitId, schoolYear }); setData(value); return value; }
-    catch (caught) { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); return null; }
+    catch (caught) { if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403 && caught.code !== 'mfa_required')) { setData(null); onSessionLost(); } else setLoadError(true); return null; }
   }
 
-  function open(plan: Valplan) { setAddedNote(null); setPick(null); setChoices(false); setClassesOf(null); setStart(null); setSelected(plan.id); setDraft(structuredClone(plan)); setTime(texts(plan)); setError(null); setNotice(null); setTried(false); setAdding(false); setUncertain(false); setPending(null); }
+  function open(plan: Valplan, keepChoices = false) { if (!keepChoices) setReview(null); setAddedNote(null); setPick(null); setChoices(keepChoices); setClassesOf(null); setStart(null); setSelected(plan.id); setDraft(structuredClone(plan)); setTime(texts(plan)); setError(null); setNotice(null); setTried(false); setAdding(false); setUncertain(false); setPending(null); }
   async function choose(plan: Valplan) { if (dirty && !(await requestDiscard())) return; open(plan); }
   // On a phone the work area lies below the list, so the next step has to come into view.
   const showWork = () => requestAnimationFrame(() => work.current?.focus());
-  function draftFrom(row: ValplanRowOption) {
-    const id = newId(), free = row.blocks.length ? `${classNames(row, valplanRowMissing(row)).join(', ')} ` : '';
-    const plan: Valplan = { id, unitId, schoolYear, kind: row.blockKind, name: `${row.rowLabel} ${free}${planningYearLabel(schoolYear)}`, revision: 1, courses: [], rows: [valplanRowLink(row, id)] };
+  // Bara klassen på den valda tjänsteraden förväljs. Behåll andra klasser som redan ingår i blocket.
+  function forClass(plan: Valplan, row: ValplanRowOption, classId?: string): Valplan {
+    if (!classId) return plan;
+    const free = valplanRowMissing(row).filter(id => id !== classId);
+    return { ...plan, rows: plan.rows.map(link => valplanRowKey(row) !== valplanRowKey(link) ? link :
+      { ...link, excludedClassIds: [...new Set([...link.excludedClassIds, ...free])].sort() }) };
+  }
+  function draftFrom(row: ValplanRowOption, classId?: string) {
+    const id = newId(), free = classId ? `${classNames(row, [classId]).join('')} ` : row.blocks.length ? `${classNames(row, valplanRowMissing(row)).join(', ')} ` : '';
+    const plan = forClass({ id, unitId, schoolYear, kind: row.blockKind, name: `${row.rowLabel} ${free}${planningYearLabel(schoolYear)}`, revision: 1, courses: [], rows: [valplanRowLink(row, id)] }, row, classId);
     setAddedNote(null); setPick(null); setChoices(false); setClassesOf(null); setStart(plan); setSelected(plan.id); setDraft(structuredClone(plan)); setTime({}); setError(null); setNotice(null); setTried(false); setAdding(true); setUncertain(false); setPending(null); showWork();
   }
-  function joinBlock(plan: Valplan, row: ValplanRowOption) { open(plan); setDraft(value => value && valplanWithRow(value, row)); showWork(); }
-  function fromRow(row: ValplanRowOption, read: ValplanRead) {
+  function joinBlock(plan: Valplan, row: ValplanRowOption, classId?: string) { open(plan); setDraft(value => value && forClass(valplanWithRow(value, row), row, classId)); showWork(); }
+  function fromRow(row: ValplanRowOption, read: ValplanRead, classId?: string) {
     // A class in two blocks is resolved in one of them; a row with every class placed simply opens its block.
-    const doubled = valplanRowDoubled(row), holder = doubled.length ? row.blocks.find(b => b.classIds.includes(doubled[0])) : valplanRowMissing(row).length ? undefined : row.blocks[0];
+    const doubled = valplanRowDoubled(row), holder = classId ? undefined : doubled.length ? row.blocks.find(b => b.classIds.includes(doubled[0])) : valplanRowMissing(row).length ? undefined : row.blocks[0];
     const linked = read.valplans.find(v => v.valplan.id === holder?.valplanId)?.valplan;
     if (linked) { open(linked); showWork(); return; }
-    if (!read.valplans.some(v => valplanTakesRow(v.valplan, read.rows, row))) { draftFrom(row); return; }
-    setStart(null); setSelected(null); setDraft(null); setTime({}); setError(null); setNotice(null); setPick(row); showWork();
+    if (!read.valplans.some(v => valplanTakesRow(v.valplan, read.rows, row))) { draftFrom(row, classId); return; }
+    setStart(null); setSelected(null); setDraft(null); setTime({}); setError(null); setNotice(null); setPick({ ...row, focusClassId: classId }); showWork();
   }
   async function createFrom(row: ValplanRowOption) { if (data && (!dirty || await requestDiscard())) fromRow(row, data); }
-  const acceptInitial = useEffectEvent((value: ValplanRead) => {
+  function acceptInitial(value: ValplanRead) {
     setData(value);
     const row = initialRow && value.rows.find(r => r.timplanId === initialRow.timplanId && r.rowKey === initialRow.rowKey && r.year === initialRow.year), first = value.valplans.find(v => v.valplan.id === initialValplanId);
-    if (first) open(first.valplan); else if (row) fromRow(row, value);
+    if (first) {
+      open(first.valplan);
+      if (initialIssue) setFocus(initialIssue);
+    } else if (row && initialRow?.classId) {
+      const cls = row.classes.find(c => c.id === initialRow.classId);
+      const owners = row.blocks.filter(b => b.classIds.includes(initialRow.classId!));
+      const target = owners.length === 1 && value.valplans.find(v => v.valplan.id === owners[0].valplanId);
+      if (cls && target) { open(target.valplan); showWork(); setNotice(`${cls.name} ingår i ${target.valplan.name}. Öppna Elevval för att kontrollera grupperna från valet.`); }
+      else if (cls && !owners.length) fromRow(row, value, cls.id);
+      else setError(cls ? `${cls.name} finns i flera block. Kontrollera klassens kopplingar i listan.` : 'Klassen finns inte kvar på timplansraden.');
+    } else if (row) fromRow(row, value);
+    else if (initialValplanId || initialRow) setError('Blocket eller timplansraden finns inte i det aktuella underlaget. Kontrollera skola och läsår.');
     onInitialUsed?.();
-  });
-  const initialFailure = useEffectEvent((caught: unknown) => { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); });
+  }
+  const acceptReply = useEffectEvent(acceptInitial);
+  const initialFailure = useEffectEvent((caught: unknown) => { if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403 && caught.code !== 'mfa_required')) { setData(null); onSessionLost(); } else setLoadError(true); });
   useEffect(() => {
     const controller = new AbortController(), scope = { unitId, schoolYear };
-    api.post('/api/valplaner/lasa', scope, controller.signal).then(value => acceptInitial(parseValplanRead(value, scope))).catch(caught => { if (!controller.signal.aborted) initialFailure(caught); });
+    api.post('/api/valplaner/lasa', scope, controller.signal).then(value => acceptReply(parseValplanRead(value, scope))).catch(caught => { if (!controller.signal.aborted) initialFailure(caught); });
     return () => controller.abort();
   }, [unitId, schoolYear]);
   function discardNew() { setAddedNote(null); setPick(null); setStart(null); setSelected(null); setDraft(null); setTime({}); setError(null); setNotice(null); setTried(false); setAdding(false); setPending(null); }
@@ -141,11 +176,10 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
     const link = draft?.rows.find(l => valplanRowKey(l) === valplanRowKey(r)), ids = link ? valplanLinkClasses(link, r) : [];
     return r.classes.filter(c => ids.includes(c.id));
   }).filter((c, i, all) => all.findIndex(x => x.id === c.id) === i), [linkedRows, draft?.rows]);
-  const timeErrors = draft ? draft.courses.filter(c => parseTimplanMinuteInput(time[c.id]?.ht ?? '') === undefined || parseTimplanMinuteInput(time[c.id]?.vt ?? '') === undefined).map(c => c.id) : [];
   const diagnostics: ValplanDiagnostic[] = draft && data ? valplanDiagnostics(withTime(draft, time), data.rows, catalog) : [];
   const errors = diagnostics.filter(d => d.severity === 'error');
-  const check = draft && data ? valplanCheck(withTime(draft, time), data.rows, data.classCourses) : null;
-  const remaining = check?.items.filter(i => i.state === 'open') ?? [];
+  const check = useMemo(() => draft && data ? valplanCheck(withTime(draft, time), data.rows, data.classCourses) : null, [draft, time, data]);
+  const remaining = useMemo(() => check?.items.filter(i => i.state === 'open') ?? [], [check]);
   const kind = draft?.kind;
   const levels = useMemo(() => gyGradeLevels(catalog, `${schoolYear}-07-01`, code => !!kind && valplanSubjectAllowed(kind, code)), [schoolYear, kind]);
 
@@ -219,7 +253,7 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
       const reply = parseValplanReply(await api.post('/api/valplaner/kommando', command), command);
       setPending(null); setUncertain(false); setData(reply.read);
       const fresh = reply.read.valplans.find(v => v.valplan.id === command.valplan.id)?.valplan;
-      if (fresh) open(fresh);
+      if (fresh) open(fresh, !!repair);
       setNotice('Blocket är sparat.');
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) { onSessionLost(); return; }
@@ -236,7 +270,7 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
       expectedRevision: saved ? saved.revision : 0, catalogId: catalog.catalogId, valplan: { ...plan, revision: saved ? saved.revision : 1 } });
     setPending(command); void send(command);
   }
-  async function refresh() { const value = await load(); const fresh = value?.valplans.find(v => v.valplan.id === draft?.id)?.valplan; if (fresh && (!dirty || await requestDiscard())) open(fresh); }
+  async function refresh() { const value = await load(); const fresh = value?.valplans.find(v => v.valplan.id === draft?.id)?.valplan; if (fresh && (!dirty || await requestDiscard())) open(fresh, !!repair); }
 
   const courseErrors = (id: string) => diagnostics.filter(d => d.courseId === id);
   const rowLabel = (r: ValplanRowOption) => `${r.planName} · ${r.rowLabel} · åk ${r.year}`;
@@ -270,16 +304,57 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
       case 'points_unreachable': return `${who} når inte exakt ${item.points} p. Närmast går ${item.closest} p med kurser klassen får läsa och inte redan läser. Lägg till en kurs eller ändra klasserna på kurserna.`;
     }
   }
-  /** G3: an open line leads to the field that fixes it. */
-  const goTo = (area: ValplanCheckItem['area']) => document.getElementById(`${heading}-${area === 'classes' ? 'rows' : 'courses'}`)?.focus();
+  const targets = (item: ValplanCheckItem): { label: string; target: ValplanIssueTarget }[] => {
+    const target = { code: item.code, classId: item.classIds[0] };
+    if (item.code === 'time_missing') return item.courseIds.map(courseId => ({ target: { code: item.code, courseId },
+      label: 'Ange tid för ' + courseNames([courseId]) }));
+    return [{ target, label: item.area === 'classes' || item.code === 'points_waiting' ? 'Till klasserna' : 'Till kurserna' }];
+  };
+  // Fält väljs alltid i det aktuella blocket, aldrig utifrån text eller radnummer.
+  useEffect(() => {
+    if (!focus || !draft) return;
+    // Vänta in dialogens portal och dess inledande fokus innan kursfältet väljs.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+      const item = remaining.find(i => matchesIssue(i, focus));
+      const course = focus.courseId ?? item?.courseIds[0], cls = focus.classId ?? item?.classIds[0];
+      const field = item?.code === 'time_missing' && course ? document.getElementById(`${heading}-ht-${course}`)
+        : item?.area === 'classes' && cls ? work.current?.querySelector<HTMLElement>(`[data-block-class="${CSS.escape(cls)}"]:not(:disabled)`) : null;
+      const section = item?.area === 'classes' || item?.code === 'points_waiting' ? 'rows' : 'courses';
+      const target = item ? field ?? document.getElementById(`${heading}-${section}`) : work.current;
+      if (!item) setNotice('Den valda uppgiften är inte längre aktuell. Kontrollera blockets övriga uppgifter.');
+      target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'center' });
+      if (field instanceof HTMLInputElement && field.type === 'text') field.select();
+      setFocus(null);
+    }); });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, draft, heading, remaining]);
+  async function checkAgain() {
+    if (!draft || busy || uncertain) return;
+    setBusy(true);
+    if (repair && saved) open(saved, true);
+    setRepair(null);
+    try {
+      const value = await load();
+      if (!value) return;
+      const fresh = value.valplans.find(v => v.valplan.id === draft.id)?.valplan;
+      if (!fresh) { setChoices(false); discardNew(); setError('Blocket finns inte längre i det aktuella underlaget.'); return; }
+      open(fresh, true);
+      const left = valplanCheck(fresh, value.rows, value.classCourses).items.filter(i => i.state === 'open');
+      const result = !left.length ? 'Kontrollen är klar. Blocket uppfyller kraven för elevval.'
+        : repair && !left.some(i => matchesIssue(i, repair)) ? 'Uppgiften är åtgärdad. Fler uppgifter återstår i blocket.'
+        : 'Blocket är kontrollerat. Det finns uppgifter kvar att rätta.';
+      setReview(prev => ({ generation: (prev?.generation ?? 0) + 1, result }));
+    } finally { setBusy(false); }
+  }
 
   return <section className="valplan-workspace" aria-labelledby={heading}>
     <div className="page-heading"><div><p className="eyebrow">LÄSÅR {planningYearLabel(schoolYear)}</p><h1 id={heading}>Valbara block<span className="heading-dot">.</span></h1>
       <p className="page-subtitle">Kurser som eleverna väljer mellan. Ett block kan fylla valbara rader i flera timplaner.</p></div></div>
-    {loadError && <div className="valplan-alert" role="alert"><p>Blocken kunde inte hämtas.</p><Button variant="outline" onClick={() => void load()}>Försök igen</Button></div>}
+    {!draft && error && <p className="valplan-alert" role="alert">{error}</p>}
+    {loadError && <div className="valplan-alert" role="alert"><p>Blocken kunde inte hämtas. Uppgifterna har inte kontrollerats.</p><Button variant="outline" disabled={busy} onClick={() => choices ? void checkAgain() : void load().then(value => { if (value && !draft) acceptInitial(value); })}>Försök igen</Button></div>}
     {!data && !loadError && <p className="valplan-muted">Hämtar valbara block…</p>}
     {data && <div className="valplan-columns">
-      <aside className="valplan-card" aria-label="Läsårets valbara block">
+      <aside inert={busy || uncertain} className="valplan-card" aria-label="Läsårets valbara block">
         {missing.length > 0 && <section className="valplan-missing" aria-labelledby={`${heading}-missing`}>
           <div className="section-heading"><h2 id={`${heading}-missing`}>Rader som saknar block</h2></div>
           <ul className="valplan-rows">{missing.map(r => <li key={valplanRowKey(r)}><strong>{rowLabel(r)}</strong>
@@ -294,16 +369,21 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
             {blockMissing(valplan).length > 0 && <small>Utan block: {blockMissing(valplan).join(', ')}</small>}</button></li>)}</ul>
           : <p className="empty-state">{data.rows.length ? 'Inga block ännu. Skapa ett från en rad ovan.' : `Inga valbara rader ${planningYearLabel(schoolYear)}. Raderna visas här när en timplan med valbara block är fastställd och gäller läsåret.`}</p>}
       </aside>
+      {draft && choices && <ProtectedValplanChoices key={draft.id} unitId={unitId} schoolYear={schoolYear} valplanId={draft.id} scopeKey={scopeKey}
+        remaining={remaining.map(item => ({ text: checkText(item), actions: targets(item) }))}
+        onFix={target => { setRepair(target); setFocus(target); }}
+        review={review} checking={busy} unchecked={loadError} onRecheck={() => void checkAgain()}
+        onBack={() => { setChoices(false); setReview(null); void refresh(); }} onOpenGroups={onOpenGroups} onSessionLost={onSessionLost}/>}
+      {(!choices || repair) && <BlockEditor inDialog={!!repair} onBack={() => void checkAgain()}>
       {pick ? <div className="valplan-card" ref={work} tabIndex={-1}>
         <div className="section-heading"><h2>{rowLabel(pick)}</h2></div>
-        <p>{pick.blocks.length ? `${classNames(pick, valplanRowMissing(pick)).join(', ')} saknar block. Välj ett block om eleverna ska läsa bland samma kurser, annars skapar du ett nytt.` : `Det finns redan ett block av samma typ ${planningYearLabel(schoolYear)}. Lägg till raden i blocket om klasserna ska välja bland samma kurser.`}</p>
+        <p>{pick.focusClassId ? `Välj ett befintligt block för ${classNames(pick, [pick.focusClassId]).join('')} eller skapa ett nytt.` : pick.blocks.length ? `${classNames(pick, valplanRowMissing(pick)).join(', ')} saknar block. Välj ett block om eleverna ska läsa bland samma kurser, annars skapar du ett nytt.` : `Det finns redan ett block av samma typ ${planningYearLabel(schoolYear)}. Lägg till raden i blocket om klasserna ska välja bland samma kurser.`}</p>
         <div className="valplan-actions">
-          {data.valplans.filter(v => valplanTakesRow(v.valplan, data.rows, pick)).map(({ valplan }, i) => <Button key={valplan.id} variant={i ? 'outline' : 'default'} onClick={() => joinBlock(valplan, pick)}>Lägg till i {valplan.name}</Button>)}
-          <Button variant="outline" onClick={() => draftFrom(pick)}>Skapa nytt block</Button>
+          {data.valplans.filter(v => valplanTakesRow(v.valplan, data.rows, pick)).map(({ valplan }, i) => <Button key={valplan.id} variant={i ? 'outline' : 'default'} onClick={() => joinBlock(valplan, pick, pick.focusClassId)}>Lägg till i {valplan.name}</Button>)}
+          <Button variant="outline" onClick={() => draftFrom(pick, pick.focusClassId)}>Skapa nytt block</Button>
           <Button variant="outline" onClick={discardNew}>Avbryt</Button>
         </div>
       </div>
-      : draft && choices ? <ProtectedValplanChoices unitId={unitId} schoolYear={schoolYear} valplanId={draft.id} scopeKey={scopeKey} remaining={remaining.map(checkText)} onBack={() => { setChoices(false); void load(); }} onOpenGroups={onOpenGroups} onSessionLost={onSessionLost}/>
       : draft ? <div className="valplan-card valplan-editor" ref={work} tabIndex={-1}>
         <div className="section-heading"><h2>{saved ? draft.name : 'Nytt valbart block'}</h2><span className={saved && !dirty ? 'status-badge success' : 'status-badge'}>{saved ? dirty ? 'Osparade ändringar' : 'Sparad' : 'Inte sparad'}</span></div>
         <div className="valplan-fields">
@@ -323,7 +403,7 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
                 {taken && ` · Fylls av ${others.map(b => otherName(b.valplanId)).join(', ')}`}</small></span></label>
               {link && r.classes.length > 0 && <fieldset className="valplan-class-picks"><legend className="sr-only">Klasser i blocket från {rowLabel(r)}</legend>{r.classes.map(k => {
                 const checked = !link.excludedClassIds.includes(k.id), other = holder(k.id);
-                return <label key={k.id} className="valplan-check"><input type="checkbox" aria-label={`Klass ${k.name}, ${r.planName}, ${r.rowLabel}, åk ${r.year}`} aria-invalid={checked && !!other} checked={checked} disabled={busy || !checked && !!other} onChange={e => void toggleRowClass(r, k.id, e.target.checked)}/>
+                return <label key={k.id} className="valplan-check"><input type="checkbox" data-block-class={k.id} aria-label={`Klass ${k.name}, ${r.planName}, ${r.rowLabel}, åk ${r.year}`} aria-invalid={checked && !!other} checked={checked} disabled={busy || !checked && !!other} onChange={e => void toggleRowClass(r, k.id, e.target.checked)}/>
                   <span>{k.name}{checked && other ? <small className="valplan-field-error">Finns också i {otherName(other.valplanId)}. Kryssa ur klassen här eller i det blocket.</small> : !checked && <small>{other ? `Ingår i ${otherName(other.valplanId)}` : 'Saknar block'}</small>}</span></label>;
               })}</fieldset>}</li>;
           })}</ul> : <p className="validation-warning">Inga godkända timplaner har en rad för {VALPLAN_KIND_LABEL[draft.kind].toLocaleLowerCase('sv')} läsåret {planningYearLabel(schoolYear)}.</p>}
@@ -340,15 +420,16 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
           {draft.courses.length ? <div className="valplan-table-wrap"><table className="valplan-table">
             <thead><tr><th scope="col">Kurs</th><th scope="col">Poäng</th><th scope="col">HT, timmar</th><th scope="col">VT, timmar</th><th scope="col">Får läsas av</th><th scope="col"><span className="sr-only">Åtgärd</span></th></tr></thead>
             <tbody>{draft.courses.map(c => {
-              const own = courseErrors(c.id), badTime = tried && timeErrors.includes(c.id);
+              const own = courseErrors(c.id), badTime = (tried || !!repair) && timeErrors.includes(c.id);
+              const missingTime = own.some(d => d.code === 'course_time_missing');
               const editing = classesOf === c.id, picks = `${heading}-classes-${c.id}`, alreadyReading = reading(c, c.classIds ?? readers);
               return <Fragment key={c.id}><tr>
                 <td data-label="Kurs"><input aria-label={`Namn på kursen ${c.itemCode}`} value={c.name} maxLength={200} disabled={busy} onChange={e => update(p => ({ ...p, courses: p.courses.map(x => x.id === c.id ? { ...x, name: e.target.value } : x) }))}/>
                   <small>{c.itemCode}{c.languageCode ? ` · ${programplanLanguageName(c.languageCode)}` : ''}</small>
-                  {(tried ? own : own.filter(d => d.severity === 'notice' || d.code === 'duplicate_course' || d.code === 'course_class_not_linked')).map((d, i) => <p key={i} className={d.severity === 'error' ? 'valplan-field-error' : 'valplan-muted'}>{DIAGNOSTIC[d.code] ?? d.code}</p>)}
+                  {(tried ? own : own.filter(d => d.severity === 'notice' || d.code === 'course_time_missing' || d.code === 'duplicate_course' || d.code === 'course_class_not_linked')).map((d, i) => <p key={i} className={d.severity === 'error' ? 'valplan-field-error' : 'valplan-muted'}>{DIAGNOSTIC[d.code] ?? d.code}</p>)}
                   {badTime && <p className="valplan-field-error">Ange timmar, till exempel 40, eller timmar:minuter, till exempel 39:30.</p>}</td>
                 <td data-label="Poäng">{c.points}</td>
-                {(['ht', 'vt'] as const).map(term => <td key={term} data-label={`${term.toUpperCase()}, timmar`}><input className="valplan-time" inputMode="text" aria-label={`${c.name}, ${term.toUpperCase()} timmar`} aria-invalid={badTime} value={time[c.id]?.[term] ?? ''} disabled={busy}
+                {(['ht', 'vt'] as const).map(term => <td key={term} data-label={`${term.toUpperCase()}, timmar`}><input id={`${heading}-${term}-${c.id}`} className="valplan-time" inputMode="text" aria-label={`${c.name}, ${term.toUpperCase()} timmar`} aria-invalid={badTime || missingTime} value={time[c.id]?.[term] ?? ''} disabled={busy}
                   onChange={e => setTime(t => ({ ...t, [c.id]: { ...(t[c.id] ?? { ht: '', vt: '' }), [term]: e.target.value } }))}/></td>)}
                 <td data-label="Får läsas av"><div className="valplan-readers"><span>{valplanCourseReaders(linkedClasses, c.classIds)}</span>
                   {linkedClasses.length > 0 && <Button size="sm" variant="outline" disabled={busy} aria-label={`Ändra klasser för ${c.name}`} aria-expanded={editing} aria-controls={picks} onClick={() => setClassesOf(editing ? null : c.id)}>Ändra klasser</Button>}</div>
@@ -377,7 +458,8 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
           <ul className="valplan-rows valplan-check-list">{check.items.map(item => <li key={`${item.code}-${item.classIds[0] ?? ''}-${item.points ?? ''}-${item.closest ?? ''}`}>
             <span className={item.state === 'done' ? 'status-badge success' : 'status-badge'}>{CHECK_STATE[item.state]}</span>
             <span><strong>{CHECK_AREA[item.area]}</strong><small>{checkText(item)}</small></span>
-            {item.state === 'open' && <Button size="sm" variant="outline" onClick={() => goTo(item.area)}>{item.area === 'classes' ? 'Till klasserna' : 'Till kurserna'}</Button>}</li>)}</ul>
+            {item.state === 'open' && <div className="grid min-w-0 gap-1 sm:max-w-56">{targets(item).map(({ label, target }) =>
+              <Button key={target.courseId ?? target.code} className="h-auto max-w-full whitespace-normal text-left" size="sm" variant="outline" disabled={busy} onClick={() => setFocus(target)}>{label}</Button>)}</div>}</li>)}</ul>
         </section>}
 
         <div className="valplan-footer">
@@ -386,9 +468,9 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
           {notice && <output className="valplan-notice">{notice}</output>}
           <div className="valplan-actions">
             {uncertain && pending ? <Button disabled={busy} onClick={() => void send(pending)}>Kontrollera sparstatus</Button>
-              : saved && !dirty ? <Button disabled={busy} onClick={() => setChoices(true)}>Elevval</Button>
+              : saved && !dirty ? !repair && <Button disabled={busy} onClick={() => setChoices(true)}>Elevval</Button>
               : <Button disabled={busy || !dirty} onClick={save}>{busy ? 'Sparar…' : 'Spara valbart block'}</Button>}
-            {saved && dirty && <Button variant="outline" disabled={busy} onClick={() => open(saved)}>Ångra ändringar</Button>}
+            {saved && dirty && <Button variant="outline" disabled={busy} onClick={() => open(saved, !!repair)}>Ångra ändringar</Button>}
             {!saved && !uncertain && <Button variant="outline" disabled={busy} onClick={discardNew}>Släng utkastet</Button>}
             {error && !uncertain && <Button variant="outline" disabled={busy} onClick={() => void refresh()}>Hämta aktuellt läge</Button>}
           </div>
@@ -397,6 +479,7 @@ function Workspace({ unitId, schoolYear, scopeKey, initialValplanId = null, init
           {saved && !dirty && remaining.length > 0 && <p className="valplan-muted">Elevvalet går inte att öppna förrän det som återstår under Kontroll är löst.</p>}
         </div>
       </div> : <div className="valplan-card"><p className="valplan-muted">{missing.length ? 'Välj ett block eller skapa ett från en rad som saknar block.' : 'Välj ett block i listan.'}</p></div>}
+      </BlockEditor>}
     </div>}
   </section>;
 }

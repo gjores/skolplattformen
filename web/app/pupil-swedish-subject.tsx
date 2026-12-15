@@ -45,9 +45,9 @@ export function swedishSubjectRequest(unitId: string, row: IntakeStudyRow, subje
     subject, assessment, effectiveOn: row.swedish.effectiveOn ?? on, commandId: crypto.randomUUID() };
 }
 
-export default function PupilSwedishSubject({ unitId, pupilId, placementId, on, initial, enabled = true, disabled = false, returnTo, onSessionLost, onSaved, onRead, onGroupChanged, onOpenGroups }: IntakePupil & {
+export default function PupilSwedishSubject({ unitId, pupilId, placementId, on, initial, groupRevision, enabled = true, disabled = false, returnTo, onSessionLost, onSaved, onRead, onGroupChanged, onOpenGroups }: IntakePupil & {
   unitId: string; on: string; initial?: IntakeStudyRead; enabled?: boolean; disabled?: boolean; returnTo: string; onSessionLost: () => void;
-  onSaved: (row: IntakeStudyRow) => void; onRead?: (row: IntakeStudyRow) => void; onGroupChanged?: () => void; onOpenGroups?: () => void;
+  onSaved: (row: IntakeStudyRow) => void; onRead?: (row: IntakeStudyRow) => void; onGroupChanged?: () => void; onOpenGroups?: () => void; groupRevision?: number;
 }) {
   const id = useId();
   const [loaded, setLoaded] = useState<{ scope: string; data: IntakeStudyRead }>();
@@ -58,6 +58,7 @@ export default function PupilSwedishSubject({ unitId, pupilId, placementId, on, 
   const [confirmed, setConfirmed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [readError, setReadError] = useState(false);
   const [pending, setPending] = useState<SwedishSubjectSave | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,12 +74,25 @@ export default function PupilSwedishSubject({ unitId, pupilId, placementId, on, 
     if (!enabled) return;
     const abort = new AbortController();
     void api.post<unknown>(intakeStudyEndpoint, { action: 'read', unitId, pupils: [{ pupilId, placementId }], on, includeGroupMemberships: true }, abort.signal)
-      .then(value => { if (!abort.signal.aborted) setLoaded({ scope, data: parseStudyPlanIntakeRead(value) }); })
-      .catch(caught => { if (!abort.signal.aborted && caught instanceof ApiError && caught.status === 401) onSessionLost(); });
+      .then(value => {
+        if (abort.signal.aborted) return;
+        const data = parseStudyPlanIntakeRead(value);
+        if (data.rows.some(item => item.pupilId !== pupilId || item.placementId !== placementId)) throw new Error('Avvikande elev.');
+        setLoaded({ scope, data }); setReadError(false);
+      })
+      .catch(caught => {
+        if (abort.signal.aborted) return;
+        if (caught instanceof ApiError && (caught.status === 401 || caught.code === 'context_changed')) onSessionLost();
+        else setReadError(true);
+      });
     return () => abort.abort();
-  }, [enabled, on, onSessionLost, placementId, pupilId, revision, scope, unitId]);
+  }, [enabled, on, onSessionLost, placementId, pupilId, revision, groupRevision, scope, unitId]);
   useEffect(() => { if (row && onRead) onRead(row); }, [onRead, row]);
 
+  if (enabled && readError && !target && !pending) return <div className="space-y-2">
+    <p role="alert" className="validation-warning">Svenskämnet och gruppplaceringen kunde inte kontrolleras.</p>
+    <Button type="button" variant="outline" onClick={() => setRevision(n => n + 1)}>Kontrollera gruppplaceringen igen</Button>
+  </div>;
   if (!row || !enabled) return null;
   const group = row.groupSubjects.length === 1 ? row.groupSubjects[0] : null;
   const recorded = row.swedish.subject ?? row.currentPlanSubject ?? null;

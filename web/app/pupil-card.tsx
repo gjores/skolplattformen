@@ -14,6 +14,7 @@ import {
   type PupilHistory, type RegisterOptions, type SourceConflict,
 } from '@/lib/pupil-register-model.ts';
 import { api } from '@/lib/server-client.ts';
+import type { ReviewedChange } from '@/lib/study-plan-change-review.ts';
 import MfaStepUpNotice from './mfa-step-up';
 import PupilStudyPlan from './pupil-study-plan';
 import {
@@ -59,6 +60,7 @@ export default function PupilCard(props: Props) {
   const [personalNumber, setPersonalNumber] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [dialog, setDialog] = useState<ChangeKind | null>(props.initialClassPlacementId ? 'class' : null);
+  const [classReview, setClassReview] = useState<{ review: ReviewedChange; onReturn: (saved: boolean) => void } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryState>(emptyHistory);
   const [studyPlanOpen, setStudyPlanOpen] = useState(!!props.initialStudyPlacementId);
@@ -342,7 +344,9 @@ export default function PupilCard(props: Props) {
             placementId={studyPlacement.id} placementStartsOn={studyPlacement.startsOn} placementEndsOn={studyPlacement.endsOn}
             schoolName={card.unitName} educationName={educationName(studyPlacement.educationId)}
             initialOn={studyOn} today={props.today} returnTo={props.returnTo} onSessionLost={props.onSessionLost}
-            onOpenClassChange={canEdit && placement?.id === studyPlacement.id ? () => setDialog('class') : undefined} />
+            onOpenClassChange={canEdit && placement?.id === studyPlacement.id ? (review, onReturn) => {
+              setClassReview({ review, onReturn }); setDialog('class');
+            } : undefined} />
         </div>}
       </TabsContent>}
     </Tabs>
@@ -350,7 +354,14 @@ export default function PupilCard(props: Props) {
     {dialog && (!props.initialClassPlacementId || dialog !== 'class' || card.capabilities.canEdit && placement?.id === props.initialClassPlacementId) && <PupilChangeDialog key={dialog} kind={dialog} card={card} schoolYear={props.schoolYear} caseId={props.caseId} today={props.today}
       options={props.options} schools={props.schools} returnTo={props.returnTo} epoch={props.epoch}
       refresh={() => load('refresh')} loadUnitOptions={props.loadUnitOptions}
-      onClose={reload => { setDialog(null); if (reload) void load('refresh'); }}
-      onSaved={message => void afterSave(message)} onSessionLost={props.onSessionLost} />}
+      review={classReview?.review}
+      onClose={reload => {
+        setDialog(null); setClassReview(null); classReview?.onReturn(false);
+        if (reload) void load('refresh');
+      }}
+      onSaved={message => {
+        setClassReview(null);
+        void afterSave(message).then(() => classReview?.onReturn(true));
+      }} onSessionLost={props.onSessionLost} />}
   </section>;
 }

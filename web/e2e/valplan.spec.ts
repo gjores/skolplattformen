@@ -649,3 +649,56 @@ test('sidan ryms utan sidledsrullning', async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   for (const button of await page.getByRole('button', { name: 'Spara valbart block' }).all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
+
+test('Elevval öppnar rätt kurs med saknad tid och behåller datum och klass efter återkontroll', async ({ page }) => {
+  const m = await mock(page), opened = await choiceMock(page);
+  // Ett äldre block kan läsas med tom tid. Ett nytt sådant block kan inte sparas.
+  const block = saved({ courses: [course(1, 'PSYL', 'PSYL1000X', 50), { ...course(2, 'FILS', 'FILS1000X', 50), minutesHt: 0, minutesVt: 0 }] });
+  m.state.valplans.push(block);
+  m.state.rows[0] = { ...m.state.rows[0], blocks: [{ valplanId: id(50), classIds: [id(20), id(21)] }] };
+  await page.goto(`${URL}?open=${id(50)}`);
+  await page.getByRole('button', { name: 'Elevval', exact: true }).click();
+  await page.getByLabel('Sista valdag').fill('2027-12-01');
+  await page.getByRole('combobox', { name: 'Klass' }).first().selectOption({ label: 'SA26A' });
+  const button = page.getByRole('button', { name: 'Ange tid för Kurs 2' });
+  await button.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Rätta blocket inför elevvalet' });
+  const ht = dialog.getByLabel('Kurs 2, HT timmar');
+  await expect(ht).toBeFocused();
+  await ht.fill('45');
+  await dialog.getByRole('button', { name: 'Spara valbart block' }).click();
+  await expect(dialog.getByText('Blocket är sparat.')).toBeVisible();
+  expect(m.writes).toHaveLength(1);
+  expect(m.writes[0].valplan.courses.map(c => [c.minutesHt, c.minutesVt])).toEqual([[2700, 2700], [2700, 0]]);
+  await dialog.getByRole('button', { name: 'Tillbaka till elevval' }).click();
+  await expect(page.getByText('Kontrollen är klar. Blocket uppfyller kraven för elevval.')).toBeVisible();
+  await expect(page.getByLabel('Sista valdag')).toHaveValue('2027-12-01');
+  await expect(page.getByRole('combobox', { name: 'Klass' }).first()).toHaveValue(choiceRead().classes[0].id);
+  await expect(button).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Öppna val', exact: true })).toBeEnabled();
+  expect(opened).toHaveLength(0);
+});
+
+test('Elevval vägleder till poängfelet och tillåter att man avstår utan att förlora slutdatum', async ({ page }) => {
+  const m = await mock(page), opened = await choiceMock(page);
+  m.state.valplans.push(saved({ courses: [course(1, 'PSYL', 'PSYL1000X', 50)] }));
+  m.state.rows[0] = { ...m.state.rows[0], blocks: [{ valplanId: id(50), classIds: [id(20), id(21)] }] };
+  await page.goto(`${URL}?open=${id(50)}`);
+  await page.getByRole('button', { name: 'Elevval', exact: true }).click();
+  await page.getByLabel('Sista valdag').fill('2027-12-01');
+  await page.getByRole('button', { name: 'Granska kursutbudet' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rätta blocket inför elevvalet' });
+  await expect(dialog.getByRole('heading', { name: 'Kurser', exact: true })).toBeFocused();
+  await dialog.getByLabel('Kurs 1, HT timmar').fill('35');
+  const back = dialog.getByRole('button', { name: 'Tillbaka till elevval' });
+  await back.click();
+  await page.getByRole('button', { name: 'Stanna kvar' }).click();
+  await expect(dialog.getByLabel('Kurs 1, HT timmar')).toHaveValue('35');
+  await back.click();
+  await page.getByRole('button', { name: 'Lämna ändringarna' }).click();
+  await expect(page.getByText('Blocket är kontrollerat. Det finns uppgifter kvar att rätta.')).toBeVisible();
+  await expect(page.getByLabel('Sista valdag')).toHaveValue('2027-12-01');
+  await expect(page.getByRole('button', { name: 'Öppna val', exact: true })).toBeDisabled();
+  expect(m.writes).toHaveLength(0);
+  expect(opened).toHaveLength(0);
+});
