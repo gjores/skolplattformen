@@ -3,12 +3,12 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "05.3"
 current_phase_name: Klassorganisation
-current_plan: "ATG-01 till ATG-04 från varning till åtgärd i arbetsytorna och på Start."
+current_plan: "Uppföljning i 05.2 efter klassfördelning. SM-OMPLANERA-PROV för valda provbokningar."
 status: in_progress
-stopped_at: "Åtgärder och återgång installerade på 3012. Inloggad klassfördelning och återkontroll verifierade isolerat."
+stopped_at: "Omplanering av prov installerad på 3012. Sparande verifierat med inloggad rektor i separata syntetiska skolor."
 last_updated: "2026-12-15"
 last_activity: 2026-12-15
-last_activity_desc: "Elevantal i gemensamt och individuellt klassval på 3012. Visningsdatum och granskning kontrollerade på dator och telefon."
+last_activity_desc: "Valda prov kan få ny sal och nya provvakter. Tidigare lektionsflyttar bevaras och passerad start kräver en extra bekräftelse."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
@@ -30,16 +30,18 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: f6ff0e6ad8a0852a6a670f7757d656dac8472532
-schema_candidate_revision: f6ff0e6ad8a0852a6a670f7757d656dac8472532
-schema_candidate_status: actions_verified_with_isolated_school
+schema_runtime_revision: 093e3e9053642dcf61d7ecf34810b3f93ecb2465
+schema_candidate_revision: 093e3e9053642dcf61d7ecf34810b3f93ecb2465
+schema_candidate_status: exam_resource_selection_verified_isolated
 schema_motor_contract_version: 5
 schema_motor_runtime_revision: c8042c2681538b0e1871b6dad406729988e222b9
-schema_installation_status: actions_installed_3012_through_20261214103000_existing_motor
+schema_installation_status: exam_resource_selection_3012_through_20261214103000_existing_motor
 schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
-user_trial_status: actions_installed_user_trial
+user_trial_status: exam_resource_selection_3012_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-15 – Omplanera valda prov.** [Genomförande och provresultat](phases/05.2-schemamodul/05.2-SM-OMPLANERA-PROV.md). Rektor kan granska hinder och byta sal och provvakter för markerade bokningar i det sparade schemat även när elevunderlaget ändrats. Manuell bemanning med flera vakter och passerade prov med extra bekräftelse prövades i skyddad miljö. De tidigare flyttarna bevaras. En krock som kräver lektionsflytt behöver följas upp separat.
 
 **2026-12-15 – Elevantal i klassvalen.** Efter prov på Start visar både Gemensam klass och Elever och undantag antalet för visningsdagen. Inloggad granskning i isolerad miljö visade sex registrerade och åtta efter fördelning utan att något sparades. [Resultat och installation](phases/05.2-schemamodul/05.2-ATGARD-VERIFICATION.md).
 
