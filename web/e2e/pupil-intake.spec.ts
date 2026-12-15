@@ -83,6 +83,35 @@ test('Förbered öppnar rätt kull utan målval, hanterar en samtidig ändring o
   expect(page.url()).toContain(source);
 });
 
+test('Klassvalen visar registrerat elevantal på visningsdagen oberoende av förslag och filter', async ({ page }) => {
+  const state = await mock(page);
+  state.roster.classes[1].count = 12;
+  state.roster.classes.push({ ...state.roster.classes[0], id: id(6), name: 'MOTT26C', count: 1 });
+  await page.goto(source);
+  await page.getByRole('button', { name: 'Markera synliga' }).click();
+  await page.getByLabel('Sök elev').fill('Alfa');
+  await page.getByRole('button', { name: 'Fördela 2 elever' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Fördela i klasser' });
+  const common = dialog.getByLabel('Gemensam klass');
+  const single = dialog.getByLabel('Klass för Alfa', { exact: true });
+  const labels = ['Välj klass', 'MOTT26A (0 elever)', 'MOTT26B (12 elever)', 'MOTT26C (1 elev)'];
+  await expect(common.locator('option')).toHaveText(labels);
+  await expect(single.locator('option')).toHaveText(labels);
+  await common.selectOption(id(5));
+  await single.selectOption(id(6));
+  await dialog.getByLabel('Klasstillhörighet från', { exact: true }).fill('2027-01-12');
+  await expect(common).toHaveAccessibleDescription(/14 dec.*2026.*före fördelningen.*varje startdatum/);
+  await expect(single).toHaveAccessibleDescription(/14 dec.*2026/);
+  await expect(common.locator('option:checked')).toHaveText('MOTT26B (12 elever)');
+  await expect(single.locator('option:checked')).toHaveText('MOTT26C (1 elev)');
+  await dialog.getByRole('button', { name: 'Föreslå jämn fördelning' }).click();
+  await expect(single).toHaveValue(id(6));
+  await expect(dialog.getByLabel('Klass för Beta', { exact: true })).toHaveValue(id(4));
+  await expect(common.locator('option')).toHaveText(labels);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(state.actions).toHaveLength(0);
+});
+
 test('Avstå skyddar en påbörjad klassfördelning och sparar inget', async ({ page }) => {
   const state = await mock(page);
   await page.goto(source);

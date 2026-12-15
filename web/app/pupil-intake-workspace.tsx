@@ -29,6 +29,7 @@ const tableGrid = 'grid gap-2 px-3 py-2 @min-[35rem]:grid-cols-[2rem_minmax(6rem
 const classGrid = 'grid gap-2 px-3 py-2 @min-[35rem]:grid-cols-[2rem_minmax(6rem,1.2fr)_minmax(6rem,1fr)_minmax(6rem,1fr)] @min-[35rem]:items-center';
 const nbsp = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'medium', timeZone: 'UTC' });
 const dayLabel = (value: string) => nbsp.format(new Date(`${value}T12:00:00Z`));
+const pupilCount = (count: number) => `${count} ${count === 1 ? 'elev' : 'elever'}`;
 type IntakeFilter = 'all' | 'unplaced' | 'followup' | 'drafts';
 type DraftPreviewRow = StudyPlanIntakePreviewRow;
 type DraftPreview = { rows: DraftPreviewRow[]; previewToken: string };
@@ -321,7 +322,7 @@ export default function PupilIntakeWorkspace({ context, epoch, schoolYear, setup
           {!roster.classes.length && <p className="text-sm">Kullen behöver klasser. Skapa dem under Programplaner.</p>}
           <ul className="divide-y divide-border">{roster.classes.map(klass => <li key={klass.id}
             className={`flex flex-wrap items-center gap-3 py-2 ${klass.id === focusClassId ? 'rounded-md bg-accent px-3 text-accent-foreground' : ''}`}>
-            <div className="min-w-0 basis-full sm:flex-1"><strong>{klass.name}</strong><span className="ml-2 text-sm text-muted-foreground">{klass.count} {klass.count === 1 ? 'elev' : 'elever'}</span>
+            <div className="min-w-0 basis-full sm:flex-1"><strong>{klass.name}</strong><span className="ml-2 text-sm text-muted-foreground">{pupilCount(klass.count)}</span>
               {klass.id === focusClassId && <span className="status-badge ml-2">Berörd klass</span>}
               <div className="text-sm">{klass.timetable ? `${klass.timetable.name} · version ${klass.timetable.version} · Åk ${klass.timetable.columnId.slice(-1)}` : 'Timplan behöver kopplas'}</div></div>
             {embedded ? <ClassPeriod klass={klass} on={on} rows={rows} /> :
@@ -514,19 +515,25 @@ function AllocationEditor({ rows, classes, busy, on, schoolYear, onPreview, embe
 }) {
   const [commonClass, setCommonClass] = useState(!embedded && classes.length === 1 ? classes[0].id : '');
   const dateField = useId();
+  const countHint = useId();
   const [commonDate, setCommonDate] = useState(!embedded && rows.length === 1 && rows[0].startsOn >= `${schoolYear}-07-01` ? rows[0].startsOn : on);
   const [proposed, setProposed] = useState<Record<string, string>>({});
   const [overrides, setOverrides] = useState<Record<string, { classId?: string; startsOn?: string }>>({});
   const preferred = rows.map(row => ({ placementId: row.placementId, classId: overrides[row.placementId]?.classId ?? proposed[row.placementId] ?? commonClass,
     startsOn: overrides[row.placementId]?.startsOn ?? (commonDate >= row.startsOn ? commonDate : row.startsOn) }));
   const update = (id: string, patch: { classId?: string; startsOn?: string }) => setOverrides(old => ({ ...old, [id]: { ...old[id], ...patch } }));
-  const options = <><option value="">Välj klass</option>{classes.map(klass => <option value={klass.id} key={klass.id}>{klass.name}</option>)}</>;
+  const options = <><option value="">Välj klass</option>{classes.map(klass =>
+    <option value={klass.id} key={klass.id}>{klass.name} ({pupilCount(klass.count)})</option>)}</>;
 
   return <form className="min-w-0 space-y-3" onSubmit={event => { event.preventDefault(); onPreview(preferred); }}>
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="grid gap-1">Gemensam klass<select className={field} value={commonClass} disabled={busy} onChange={event => { setProposed({}); setCommonClass(event.target.value); }}>{options}</select></label>
+      <label className="grid min-w-0 gap-1">Gemensam klass<select className={field} aria-describedby={countHint} value={commonClass} disabled={busy} onChange={event => { setProposed({}); setCommonClass(event.target.value); }}>{options}</select></label>
       <div className="grid gap-1"><label htmlFor={dateField}>Klasstillhörighet från</label><DatePicker id={dateField} value={commonDate} onValueChange={setCommonDate} disabled={busy} required /></div>
     </div>
+    <p id={countHint} className="text-sm text-muted-foreground">
+      Antalet visar de elever du kan se i klassen den {dayLabel(on)}, före fördelningen.
+      {preferred.some(row => row.startsOn !== on) && ' Vid granskningen ser du antalet före och efter för varje startdatum.'}
+    </p>
     {classes.length > 1 && <Button variant="outline" type="button" disabled={busy} onClick={() => {
       const counts = new Map(classes.map(klass => [klass.id, klass.count]));
       const next: typeof proposed = {};
@@ -546,7 +553,7 @@ function AllocationEditor({ rows, classes, busy, on, schoolYear, onPreview, embe
       <summary>Elever och undantag ({rows.length})</summary>
       <ul className="mt-2 max-h-64 divide-y divide-border overflow-auto">{rows.map((row, index) => <li className="grid gap-2 py-2 sm:grid-cols-3 sm:items-center" key={row.placementId}>
         <span className="font-medium">{row.name}</span>
-        <select className={field} aria-label={`Klass för ${row.name}`} disabled={busy} value={preferred[index].classId} onChange={event => update(row.placementId, { classId: event.target.value })}>{options}</select>
+        <select className={field} aria-label={`Klass för ${row.name}`} aria-describedby={countHint} disabled={busy} value={preferred[index].classId} onChange={event => update(row.placementId, { classId: event.target.value })}>{options}</select>
         <DatePicker aria-label={`Klasstillhörighet från för ${row.name}`} value={preferred[index].startsOn} min={row.startsOn} disabled={busy}
           onValueChange={value => update(row.placementId, { startsOn: value })} />
       </li>)}</ul>

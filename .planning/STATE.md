@@ -8,7 +8,7 @@ status: in_progress
 stopped_at: "Åtgärder och återgång installerade på 3012. Inloggad klassfördelning och återkontroll verifierade isolerat."
 last_updated: "2026-12-15"
 last_activity: 2026-12-15
-last_activity_desc: "Förbered öppnar rätt kull. Start läser återstående uppgifter per skola och läsår. Beslut bevarade."
+last_activity_desc: "Elevantal i gemensamt och individuellt klassval på 3012. Visningsdatum och granskning kontrollerade på dator och telefon."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
@@ -30,8 +30,8 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: da26df34c6a3c80a2c23d7dd00797d3647f80158
-schema_candidate_revision: da26df34c6a3c80a2c23d7dd00797d3647f80158
+schema_runtime_revision: f6ff0e6ad8a0852a6a670f7757d656dac8472532
+schema_candidate_revision: f6ff0e6ad8a0852a6a670f7757d656dac8472532
 schema_candidate_status: actions_verified_with_isolated_school
 schema_motor_contract_version: 5
 schema_motor_runtime_revision: c8042c2681538b0e1871b6dad406729988e222b9
@@ -40,6 +40,8 @@ schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
 user_trial_status: actions_installed_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-15 – Elevantal i klassvalen.** Efter prov på Start visar både Gemensam klass och Elever och undantag antalet för visningsdagen. Inloggad granskning i isolerad miljö visade sex registrerade och åtta efter fördelning utan att något sparades. [Resultat och installation](phases/05.2-schemamodul/05.2-ATGARD-VERIFICATION.md).
 
 **2026-12-15 – Från varning till åtgärd på 3012.** [Genomförande](phases/05.2-schemamodul/05.2-ATGARD-PLAN.md) och [verifiering](phases/05.2-schemamodul/05.2-ATGARD-VERIFICATION.md). Förbered öppnar rätt klass eller grupp och Start visar kvarstående uppgifter per uppdrag och läsår. I separat skyddad miljö fördelade rektor två och sedan fyra elever. Uppgiften försvann vid återkomst. Schema och publicering bevarades. Även elevkort, valbara block, timplan, programplan, APL, tjänst, kalender och uppdrag har fått riktade åtgärder. Användarprov pågår.
 
