@@ -68,3 +68,5 @@ När en placering finns visas **Gruppplacering** med grupp och datum. En elev ka
 Välj **Kontrollera sparstatus** om sidan inte kan bekräfta att ditt svar sparades. Vänta på beskedet innan du skickar på nytt. Med **Hämta aktuellt läge** läser du om uppgifterna. Om kontokopplingen inte längre gäller behöver skolan kontrollera den; en ny inloggning skapar inte automatiskt en ny koppling.
 
 Mina val fungerar på dator och telefon. Logga ut när du är klar, särskilt om flera personer använder samma enhet.
+
+Om **Mina val** inte visar någon kopplad elev kan du välja **Visa min kontoreferens för skolan**. Visa referensen för skolans personal när de ber om den. Skolan kontrollerar kopplingen. Välj sedan **Hämta aktuellt läge**.

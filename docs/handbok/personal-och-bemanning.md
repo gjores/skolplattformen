@@ -26,6 +26,8 @@ En person behöver inget konto för att få undervisning och uppdrag i en förde
 
 Öppna personen och välj **Lägg till anställning**. Ange **Tjänstgöringsgrad (%)**, **Gäller från** och vid behov **Gäller till**. Välj **Spara anställningen**. Avtal, arbetstid och lön registreras inte här.
 
+Om ett slutdatum ligger före startdatumet visas det tidigaste möjliga slutdatumet. Välj **Rätta slutdatum** för att gå till fältet i anställningen eller på den berörda skolans rad. Övriga uppgifter finns kvar. Kontrollera datumen och spara igen.
+
 ### Andelar per skola
 
 Välj **Fördela på skolor**. Ange **Andel (%)** och giltighet för varje skola där personen arbetar. Raden *Fördelat: … av … %* uppdateras medan du skriver.

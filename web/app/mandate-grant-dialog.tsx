@@ -195,14 +195,21 @@ export default function MandateGrantDialog(props: Props) {
     return found;
   }
 
-  async function submit(event: SyntheticEvent<HTMLFormElement>) {
+  function focusError(field: Field) {
+    const form = popup.current;
+    const element = form?.querySelector<HTMLElement>(`[aria-describedby~="grant-${field}-error"]`)
+      ?? form?.querySelector<HTMLElement>(`#grant-${field}-error`)?.closest('label,fieldset');
+    const control = element?.matches('input,select,button') ? element : element?.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled),button:not(:disabled)');
+    control?.scrollIntoView({ block: 'center' }); control?.focus({ preventScroll: true });
+  }
+  async function submit(event: SyntheticEvent<HTMLFormElement>, now: number) {
     event.preventDefault();
     if (busy || !options) return;
     const found = validate();
     setErrors(found);
-    if (Object.keys(found).length > 0) { setServerError('Formuläret innehåller fel. Rätta de markerade fälten.'); return; }
+    const first = Object.keys(found)[0] as Field | undefined;
+    if (first) { setServerError(null); requestAnimationFrame(() => focusError(first)); return; }
     const unitsOf = (items: Item[], ids: string[]) => unique(items.filter((item) => ids.includes(item.id)).map((item) => item.unitId));
-    const now = Date.now();
     const payload = {
       membershipId: draft.recipient,
       function: draft.fn,
@@ -248,10 +255,15 @@ export default function MandateGrantDialog(props: Props) {
       <DialogContent ref={popup} initialFocus={popup} className="mandate-dialog mandate-grant-dialog" showCloseButton={!saving}>
         <DialogTitle>Tilldela uppdrag</DialogTitle>
         <DialogDescription>Mottagare, skolor och urval kommer från ditt aktuella uppdrag. Servern prövar tilldelningen igen när du sparar.</DialogDescription>
+        {Object.values(errors).some(Boolean) && <div className="space-y-2 rounded-lg border border-border p-3">
+          <p role="alert">Uppdraget har inte sparats. Rätta de markerade uppgifterna.</p>
+          <div className="flex flex-wrap gap-2">{(Object.keys(errors) as Field[]).filter(field => errors[field]).map(field =>
+            <Button type="button" key={field} variant="outline" onClick={() => focusError(field)}>Rätta {{ fn: 'uppdrag', recipient: 'mottagare', scope: 'omfattning', selection: 'urval', validFrom: 'startdatum', validTo: 'slutdatum' }[field]}</Button>)}</div>
+        </div>}
         {serverError && <output role="alert" className="validation-warning">{serverError}</output>}
         {mfaNeeded && <MfaStepUpNotice message="Tilldelning kräver verifiering med engångskod." detail="Efter verifieringen kommer du tillbaka till arbetsytan och gör tilldelningen igen; det du fyllt i här sparas inte." />}
         {!options && busy && <output>Hämtar tillåtet urval…</output>}
-        {options && <form className="protected-form mandate-grant-form" noValidate onSubmit={(event) => void submit(event)}>
+        {options && <form className="protected-form mandate-grant-form" noValidate onSubmit={(event) => void submit(event, Date.now())}>
           <label>Uppdrag
             <select value={draft.fn} disabled={busy} {...invalid('fn')} onChange={(event) => { update({ fn: event.target.value as AccessFunction, scope: scopesFor(event.target.value as AccessFunction, options)[0], groupIds: [], pupilIds: [], caseIds: [] }); setErrors((previous) => ({ ...previous, fn: undefined })); }}>
               <option value="">Välj uppdrag</option>

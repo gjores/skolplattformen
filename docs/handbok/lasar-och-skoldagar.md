@@ -24,7 +24,7 @@ Ett nytt läsår börjar med något av dessa val:
 - **Utgå från huvudmannens ram** använder den utgivna ramen när det arbetssättet gäller.
 - **Kopiera förra läsåret** hämtar den tidigare gällande fastställda kalendern. Granska kopian innan den skickas.
 
-I arbetssättet ram kan skolan börja först när huvudmannen har gett ut ramen. Annars visas **Ramen saknas**.
+I arbetssättet ram kan skolan börja först när huvudmannen har gett ut ramen. Vid **Ramen saknas** kan rektor eller skoladministratör välja **Hämta aktuell status** för den valda skolan och läsåret. När ramen har getts ut väljer du hur skolans kalender ska skapas. Själva kontrollen skapar ingen kalender.
 
 ## Planera gymnasiets nationella prov
 

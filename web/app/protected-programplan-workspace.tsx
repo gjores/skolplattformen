@@ -42,7 +42,7 @@ import type { ProgramplanLocation, GymTimplanLocation } from '@/lib/protected-pl
 import PlanSteps from './plan-steps';
 
 export type ClassStepTarget = { offeringId: string; planId: string; unitId: string };
-type Props = { context: ActiveContext; epoch: number; onSessionLost: () => void; initialPlan?: ProgramplanLocation | null;
+type Props = { initialEducation?: { offeringId: string; unitId: string }; context: ActiveContext; epoch: number; onSessionLost: () => void; initialPlan?: ProgramplanLocation | null;
   initialClassStep?: ClassStepTarget | null; onClassStepMounted?: (target: ClassStepTarget) => void;
   // true means the parent accepted the one-use opening intent across its remount.
   onOpened?: (target: ProgramplanLocation | null, options?: { openClasses: boolean }) => boolean | void; onTimplan?: (source: string | GymTimplanLocation) => void };
@@ -51,7 +51,7 @@ const titles = { create: 'Skapa programplan', bind: 'Gör utkastet redo för än
 type ReadRecovery = { offeringId: string; versionPage: number; catalogId: string | null; planId: string | null; deleted: boolean; message: string; copied?: boolean; unitId?: string };
 function newCopy(name: string, unitId: string) { return { unitId, name: `${name} – kopia`.slice(0, 120), cohort: '', localCode: '', startedOn: '', command: null, error: null, uncertain: false, stale: false }; }
 
-export default function ProtectedProgramplanWorkspace({ context, epoch, onSessionLost, initialPlan, initialClassStep, onClassStepMounted, onOpened, onTimplan }: Props) {
+export default function ProtectedProgramplanWorkspace({ initialEducation, context, epoch, onSessionLost, initialPlan, initialClassStep, onClassStepMounted, onOpened, onTimplan }: Props) {
   const requestDiscard = useRequestDiscard();
   const page = 1;
   const { setup: planningSetup, selection: planningSelection, matrixYear, requestMatrixYear } = usePlanningContext();
@@ -258,10 +258,11 @@ export default function ProtectedProgramplanWorkspace({ context, epoch, onSessio
   useEffect(() => {
     // A verified school change can remount before the former Flow's registry cleanup commits.
     // Wait for that cleanup; the normal read must still pass every navigation guard.
-    if (!initialPlan || initialOpened.current || hasUnsaved || hasNavigationBlock) return;
+    const initial = initialPlan ?? initialEducation;
+    if (!initial || initialOpened.current || hasUnsaved || hasNavigationBlock) return;
     initialOpened.current = true;
-    queueMicrotask(() => { if (mounted.current) void openEducation(initialPlan.offeringId, 1, null, initialPlan.planId, null, false, false, initialPlan); });
-  }, [initialPlan, openEducation, hasUnsaved, hasNavigationBlock]);
+    queueMicrotask(() => { if (mounted.current) void openEducation(initial.offeringId, 1, null, initialPlan?.planId ?? null, null, false, false, initial); });
+  }, [initialPlan, initialEducation, openEducation, hasUnsaved, hasNavigationBlock]);
   async function openAnnualRow(row: PlanningRow, copying = false) {
     if (!canNavigate() || busy || hasUnsaved && !(await requestDiscard())) return;
     if (!planningSetup || row.customerId !== context.customerId || row.schoolform !== 'gymnasium'

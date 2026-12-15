@@ -283,14 +283,20 @@ test.describe('Min tjänst',()=>{
   const m=await mock(page,{role:'self',data:'tom'});
   await page.goto(url);
   await expect(page.getByRole('heading',{name:'Ingen publicerad tjänst ännu'})).toBeVisible();
-  await expect(page.getByText('Rektor har inte publicerat tjänstefördelningen för läsåret 26/27. Du ser din tjänst här när den är publicerad.')).toBeVisible();
+  await expect(page.getByText('Det finns ingen publicerad tjänst att visa för dig läsåret 26/27. Kontakta rektor om du väntar på din tjänst.')).toBeVisible();
   await expect(page.locator('.min-tjanst-card')).toHaveCount(0);
   expect(m.errors).toEqual([]);
+  const reads=m.requests.length;
+  await page.getByRole('button',{name:'Kontrollera igen'}).click();
+  await expect.poll(()=>m.requests.slice(reads)).toEqual(['/api/tjanst/egen/lasa']);
   const n=await mock(page,{role:'self',data:'obunden'});
   await page.reload();
   await expect(page.getByText('Ditt konto är inte kopplat till någon personal. Kontakta huvudmannen.')).toBeVisible();
   await expect(page.locator('.min-tjanst-card')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Hämta din tjänst igen'})).toHaveCount(0);
+  const unboundReads=n.requests.length;
+  await page.getByRole('button',{name:'Kontrollera igen'}).click();
+  await expect.poll(()=>n.requests.slice(unboundReads)).toEqual(['/api/tjanst/egen/lasa']);
   expect(n.requests.filter(p=>p.startsWith('/api/elever'))).toEqual([]);
  });
 
@@ -435,6 +441,25 @@ test.describe('Personal',()=>{
   await expect(dialog.getByText('Att ändra personaluppgifter kräver verifiering med engångskod.')).toBeVisible();
   await expect(dialog.getByRole('button',{name:'Verifiera med engångskod'})).toBeVisible();
   await expect(dialog.getByLabel(`Andel (%) på ${SCHOOL_B}`)).toHaveValue('40');
+ });
+
+ test('Personal rättar slutdatum på rätt skola utan att ändra andelen eller skriva',async({page},info)=>{
+  desktopOnly(info);
+  const m=await mock(page,{role:'huvudman'});
+  await page.goto(url+'?vy=personal');
+  await openPerson(page,'Anna Andersson');
+  await page.getByRole('button',{name:'Fördela på skolor'}).click();
+  const dialog=page.getByRole('dialog'), end=dialog.getByLabel(`Gäller till, ${SCHOOL_B} (valfritt)`,{exact:true});
+  await dialog.getByLabel(`Andel (%) på ${SCHOOL_B}`).fill('40');
+  await end.fill('2020-06-10');
+  await dialog.getByRole('button',{name:'Spara andelarna'}).click();
+  await expect(end).toBeFocused();
+  await dialog.getByRole('button',{name:`Rätta slutdatum för ${SCHOOL_B}`}).click();
+  await expect(end).toBeFocused();
+  await end.fill('2027-06-10');
+  await expect(dialog.getByText('Inget sparades.',{exact:false})).toHaveCount(0);
+  await expect(dialog.getByLabel(`Andel (%) på ${SCHOOL_B}`)).toHaveValue('40');
+  expect(m.requests.filter(p=>/kommando|publicera/u.test(p))).toEqual([]);
  });
 
  test('Personal personkortet fokuserar sin h1 och Tillbaka återför fokus till namnknappen',async({page})=>{

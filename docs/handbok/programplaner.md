@@ -258,3 +258,7 @@ När underlag behöver väljas börjar du med **Välj underlag** och **Fortsätt
 ## Planeringsår och sparstatus
 
 År-, skol-, vy- och uppdragsbyte samt Tillbaka spärras när en skrivning pågår eller dess resultat är okänt. Följ beskedet för faktisk återläsning innan du lämnar eller sparar igen. En återläst ny version uppdaterar även adressens exakta versionsval. Beslutspanelen skiljer granskning av utkast från ett registrerat fastställande. Efter ett beslut eller återförsök hämtas aktuell beslutsstatus på nytt.
+
+## Fördela återstående poäng
+
+Öppna **Visa nivåer som saknar poäng** i ett redigerbart underlag. Välj **Fördela poäng** vid ämnesnivån. Du kommer till radens terminsfält i vald årskurs. Kontrollera att du arbetar i rätt årskurs innan du anger poäng. Att öppna raden fördelar inga poäng.

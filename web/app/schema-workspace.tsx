@@ -2447,7 +2447,10 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         <Button type="button" variant="outline" disabled={utkast.undo.length === 0 || busy} onClick={() => void andra({ type: 'undo' })}>{angraText}</Button>
         <Button type="button" variant="outline" disabled={utkast.redo.length === 0 || busy} onClick={() => void andra({ type: 'redo' })}>Gör om</Button></div>
         <output aria-live="polite" className="schema-note">{moved}</output></div>}
-      <ForberedOversikt pupilActions={pupilActions} kalla={kallaForbered?.varden.slice(0, 2).join(' · ') ?? 'Läser underlaget…'}
+    </>}
+    </fieldset>
+    {visaForbered && <>
+      <ForberedOversikt disabled={redigeringStoppad} pupilActions={pupilActions} kalla={kallaForbered?.varden.slice(0, 2).join(' · ') ?? 'Läser underlaget…'}
         kontroll={aktuelltProvhinder ? 'Beräkningen stannade före sparandet.'
           : diagnosAktuell ? `Underlaget kontrollerat${foreTid ? ` ${foreTid}` : ''} · ${diagnosAktuell.findings.length ? `${diagnosAktuell.findings.length} fynd` : 'inga påvisade hinder'}`
             : kanOppnaSparatForslag ? 'Ett schemaförslag finns i utkastet.'
@@ -2482,9 +2485,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
           aktiviteter: forberedBokningar.map(bokning => ({ ref: bokning.id, namn: [bokning.namn, provNamn(bokning), schemaDateText(bokning.datum), clock(bokning.startMin)].join(' · ') })),
         }}
         onOppna={oppnaForbered}/>
-      {meddelanden}
+      <fieldset className="contents" disabled={redigeringStoppad}>{meddelanden}</fieldset>
     </>}
-    </fieldset>
     {visaForbered && <ForberedOmradesval grupp={forberedGrupp} onGrupp={grupp => { setForberedGrupp(grupp); setForberedMal(null); }}/>}
     {visaForbered && <Omrade id="underlag" titel="Underlag" hidden={doljForbered('underlag')} genomgang={omradesgenomgang('underlag')}>
       {pupilActions.count > 0 && <Button type="button" className="justify-self-start" variant="outline" onClick={event => {

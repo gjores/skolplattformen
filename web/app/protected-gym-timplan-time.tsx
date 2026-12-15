@@ -196,6 +196,15 @@ export default function ProtectedGymTimplanTime({ choiceRows = null, timeJournal
   const years = [0, 1, 2].filter(y => visibleYear === 'all' || String(y) === visibleYear);
   const columns = years.flatMap(y => [{ index: y * 2, year: y, label: 'Skola HT' }, { index: y * 2 + 1, year: y, label: 'Skola VT' }, { index: y + 6, year: y, label: 'APL' }]);
   const editable = !!scope && journalReady && !general && !disabled && !distributionOpen && gymTimplanCanEdit(plan);
+  const timeTable = useRef<HTMLElement>(null);
+  const [toFocus, setToFocus] = useState<{ row: string; cell: number } | null>(null);
+  useEffect(() => {
+    if (!toFocus) return;
+    const input = timeTable.current?.querySelector<HTMLInputElement>(`[data-row="${CSS.escape(toFocus.row)}"][data-time-cell="${toFocus.cell}"]`);
+    if (!input || input.disabled) return;
+    const frame = requestAnimationFrame(() => { input.scrollIntoView({ block: 'center', inline: 'center' }); input.focus({ preventScroll: true }); setToFocus(null); });
+    return () => cancelAnimationFrame(frame);
+  }, [toFocus, visibleYear, editable]);
   function closeDistribution() { distribution.current = false; setDistributionOpen(false); report(); }
   return <>
     {journalError && <p role="alert" className="gt-error">{journalError}</p>}
@@ -214,7 +223,22 @@ export default function ProtectedGymTimplanTime({ choiceRows = null, timeJournal
     {yearProjection && <p className="gt-year-context">Planeringsläsår {planningYearLabel(yearProjection.schoolYear)}{yearProjection.relativeYear ? ` · årskurs ${yearProjection.relativeYear}` : ' · ligger utanför eller saknar känd årskurs i denna plan'}. {visibleYear === 'all' ? 'Visar alla årskurser.' : `Visar årskurs ${Number(visibleYear) + 1}.`} Totalen ovan avser alltid hela planen.</p>}
     <fieldset className="gt-year-buttons" aria-label="Visa årskurs"><legend>Visa årskurs</legend>{[0, 1, 2].map(y => <button key={y} type="button" disabled={blocked} aria-pressed={visibleYear === String(y)} onClick={() => onYear(String(y))}>Åk {y + 1}</button>)}{!compact && <button type="button" disabled={blocked} aria-pressed={visibleYear === 'all'} onClick={() => onYear('all')}>Visa hela planen</button>}</fieldset>
     <p className="gt-time-help">Ange timmar, till exempel 80, eller timmar:minuter, till exempel 79:30. Tomt betyder inte planerat; 0 betyder noll timmar. {compact && 'På telefon visas en årskurs i taget. Svep tabellen i sidled vid behov.'}</p>
-    <section className="gt-table-scroll gt-time-scroll" aria-label="Skoltid och APL per årskurs"
+    {editable && totals.missingRows.length > 0 && <details className="rounded-lg border border-border p-3">
+      <summary className="cursor-pointer font-medium">Visa rader som saknar tid ({totals.missingRows.length})</summary>
+      <ul className="divide-y divide-border">{plan.rows.filter(row => totals.missingRows.includes(row.key)).map(row => {
+        const times = display[row.key], term = times.schoolMinutes.findIndex((value, i) => value === null && row.pointTerms[i] > 0);
+        const y = term === -1 ? times.annualAplMinutes.findIndex((value, i) => value === null && (row.pointTerms[i * 2] > 0 || row.pointTerms[i * 2 + 1] > 0)) : Math.floor(term / 2);
+        if (y < 0) return null;
+        return <li key={row.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span>{row.name} {row.levelName} · Åk {y + 1} · {term === -1 ? 'APL' : term % 2 ? 'VT' : 'HT'}</span>
+          <Button type="button" variant="outline" disabled={blocked || !!savingKey} onClick={() => {
+            if (visibleYear !== 'all' && visibleYear !== String(y)) onYear(String(y));
+            setToFocus({ row: row.key, cell: term === -1 ? 6 + y : term });
+          }}>Ange {term === -1 ? 'APL-tid' : 'skoltid'} för {row.name} {row.levelName}</Button>
+        </li>;
+      })}</ul>
+    </details>}
+    <section ref={timeTable} className="gt-table-scroll gt-time-scroll" aria-label="Skoltid och APL per årskurs"
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard scrolling of wide year tables.
       tabIndex={0}>
       <table className="gt-matrix gt-time-matrix"><caption>{editable ? 'Ändringar sparas när du lämnar raden eller trycker Enter. ' : ''}Skola HT + Skola VT + års-APL = årets totala undervisningstid. Perioder läggs inte till en gång till.</caption>

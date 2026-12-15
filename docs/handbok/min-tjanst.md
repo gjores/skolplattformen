@@ -27,7 +27,7 @@ Rubriken visar skola, läsår, version och publiceringsdatum.
 - **Valbar undervisningsgrupp:** gruppens namn, kurs eller ämne, berörda klasser och tid per termin. En gemensam grupp räknas en gång.
 - **Specialuppdrag:** uppdrag, grupp och tid per termin.
 
-Du ser bara den version som rektor har publicerat, aldrig ett utkast. Har rektor inte publicerat visas *Ingen publicerad tjänst ännu*. Min tjänst visar inga elever och inga kollegors tjänster.
+Du ser bara den version som rektor har publicerat, aldrig ett utkast. Om du ser **Ingen publicerad tjänst ännu** kan du kontakta rektor. Välj **Kontrollera igen** när rektor har publicerat eller huvudmannen har kopplat ditt konto till rätt person. Då läser du in din egen tjänst på nytt. Min tjänst visar inga elever och inga kollegors tjänster.
 
 Ändrade elevval och gruppplaceringar skriver inte om din publicerade lärartid. Nya gruppnamn eller nytt timplansunderlag blir del av din tjänst när rektor granskar och publicerar en ny tjänstefördelning. Tidigare publiceringsuppgifter bevaras även om en grupp senare avvecklas. Se [Valbara block](./valbara-block.md).
 

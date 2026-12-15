@@ -258,3 +258,9 @@ Alla läsningar och ändringar kräver att säkerhetsloggen fungerar. Om den int
 ## Årsbyte när en ändring är oklar
 
 År-, skol-, vy- och uppdragsbyte samt Tillbaka spärras medan en ändring sparas eller dess resultat inte kan bekräftas. **Läs om planen** hämtar faktisk sparstatus innan du försöker igen. Om uppdraget återkallas eller sessionen går ut rensas planen. För grundskola och introduktionsprogram finns ännu inte inskickning och fastställande. För gymnasiets stödda programprofil gäller beslutsgången ovan.
+
+## Hitta det som återstår
+
+När en utbildning saknar programplan kan du öppna programramen för utbildningen. Kontrollera skola och kull och spara programramen i Programplaner. Välj **Tillbaka till timplanen** för att hämta aktuella versioner.
+
+I timplaner med skoltid per termin och APL per årskurs visar **Visa rader som saknar tid** den första tomma uppgiften för respektive rad. Välj **Ange skoltid** eller **Ange APL-tid** för att gå till fältet i rätt årskurs. Du kan gå vidare med nästa lucka när du har fyllt i tiden.

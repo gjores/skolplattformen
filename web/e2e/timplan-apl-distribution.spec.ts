@@ -62,3 +62,14 @@ for(const invalid of ['unknown-profile','no-subjects'] as const)test(`ogiltigt u
 test('avmarkerat APL-förslag lämnar årsramens tomma värden orörda',async({page})=>{
  const p=plan() as GymTimplanV2,m=await setup(page,p);await ready(page);await fields(page).include.uncheck();await expect(fields(page).apl).toHaveCount(0);await save(page);expect(m.writes[0]).not.toHaveProperty('apl');for(const row of Object.values(p.timeRows))expect(row.annualAplMinutes).toEqual([null,null,null]);expect(timplanTimeTotals(p).totalMinutes).toBe(2625*60);expect(timplanTimeTotals(p).missingAplCells).toBe(9);m.verify();
 });
+
+test('saknad tid väljer rätt årskurs och terminsfält utan att skriva', async ({ page }) => {
+  const p = plan() as GymTimplanV2;
+  p.timeRows[second].schoolMinutes = [100, 100, 100, null, null, null];
+  const base = await mock(page, { gym: p, draft: true });
+  await page.goto(location());
+  await page.getByText('Visa rader som saknar tid', { exact: false }).first().click();
+  await page.getByRole('button', { name: /Ange skoltid för Socialt arbete/ }).click();
+  await expect(page.locator(`input[data-row="${second}"][data-time-cell="3"]`)).toBeFocused();
+  base.verify();
+});

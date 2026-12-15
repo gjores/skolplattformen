@@ -26,6 +26,7 @@ function Workspace() {
   const [error, setError] = useState<string | null>(null), [login, setLogin] = useState(false), [busy, setBusy] = useState(false), [retry, setRetry] = useState(0);
   const epoch = useRef<number | null>(null), indexRequest = useRef<AbortController | null>(null), generation = useRef(0);
   const navigationBlocked = useHasUnsaved('navigation-block:'), dirty = useHasUnsaved();
+  const connection = useRef<HTMLDetailsElement>(null);
   function lock(text: string, requireLogin = false) { generation.current++; indexRequest.current?.abort(); setIndex(null); setSelected(''); setError(text); setLogin(requireLogin); }
   useEffect(() => {
     const controller = new AbortController(), token = ++generation.current; indexRequest.current = controller;
@@ -56,8 +57,13 @@ function Workspace() {
     {index && <div className="elective-actions"><Button variant="outline" disabled={busy || navigationBlocked} onClick={async () => { if (!dirty || await requestDiscard()) { lock('Hämtar dina val…'); setRetry(value => value + 1); } }}>Hämta aktuellt läge</Button><Button variant="outline" disabled={busy || navigationBlocked} onClick={() => void logout()}>Logga ut</Button></div>}</header>
     {error && <div className="elective-error" role="alert">{error}</div>}
     {login ? <a href={LOGIN_URL}>Logga in för att fortsätta</a> : !index ? <Button variant="outline" onClick={() => setRetry(value => value + 1)}>Hämta mina val igen</Button> : <>
-      {index.participants.length === 0 && <section className="elective-card"><h2>Inga val att visa</h2><p>Skolan behöver koppla ditt konto till rätt elev innan du kan göra eller bekräfta ett val. Kontakta skolan om du väntar på en valomgång.</p></section>}
-      <details className="elective-card"><summary>Koppla konto till skolan</summary><p>Om skolan ber om din kontoreferens kan du visa den här. Skolan kontrollerar vem kontot tillhör innan det kopplas till en elev.</p><label>Din kontoreferens<input value={index.identityReference} readOnly onFocus={event => event.currentTarget.select()}/></label></details>
+      {index.participants.length === 0 && <section className="elective-card"><h2>Inga val att visa</h2><p>Skolan behöver koppla ditt konto till rätt elev innan du kan göra eller bekräfta ett val. Kontakta skolan om du väntar på en valomgång.</p><Button type="button" variant="outline" onClick={() => {
+        if (!connection.current) return;
+        connection.current.open = true;
+        const field = connection.current.querySelector('input');
+        field?.focus(); field?.select();
+      }}>Visa min kontoreferens för skolan</Button></section>}
+      <details ref={connection} className="elective-card"><summary>Koppla konto till skolan</summary><p>Om skolan ber om din kontoreferens kan du visa den här. Skolan kontrollerar vem kontot tillhör innan det kopplas till en elev.</p><label>Din kontoreferens<input value={index.identityReference} readOnly onFocus={event => event.currentTarget.select()}/></label></details>
       {index.participants.length > 1 && <label>Välj elev och skola<select value={selected} disabled={navigationBlocked} onChange={async event => { const next = event.target.value; if (!dirty || await requestDiscard()) setSelected(next); }}><option value="">Välj vem valet gäller</option>{index.participants.map(value => <option value={value.bindingId} key={value.bindingId}>{value.pupilName} · {value.schoolName}{value.participant === 'guardian' ? ' · VH-bekräftelse' : ''}</option>)}</select></label>}
       {person && <Participant key={`${person.bindingId}-${person.bindingRevision}`} person={person} identityReference={index.identityReference} epoch={index.epoch} onLost={lost}/>}
     </>}

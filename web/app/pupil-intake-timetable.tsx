@@ -6,14 +6,18 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { parseGymTimplan, type GymTimplan } from '@/lib/gym-timplan.ts';
 import { api, ApiError } from '@/lib/server-client.ts';
 import ProtectedClassTimplans from './protected-class-timplans';
+import { PlanningAction } from './planning-action';
+import { useTaskContext } from './task-dialog';
 
 export type IntakeTimetableChoice = { id: string; name: string; version: number };
 
-export default function PupilIntakeTimetable({ klass, choices, scopeKey, returnTo, schoolYear, onSessionLost, onClose }: {
+export default function PupilIntakeTimetable({ klass, choices, scopeKey, returnTo, unitId, schoolYear, checking, onRefresh, onSessionLost, onClose }: {
   klass: { id: string; name: string; offeringId: string; timetable: { planId: string; name: string; version: number } | null };
   choices: IntakeTimetableChoice[]; scopeKey: string; returnTo: string; schoolYear: number;
-  onSessionLost: () => void; onClose: () => void;
+  unitId: string; checking: boolean; onRefresh: () => void; onSessionLost: () => void; onClose: () => void;
 }) {
+  const task = useTaskContext();
+  const [planning, setPlanning] = useState(false);
   const initial = klass.timetable;
   const plans = initial && !choices.some(item => item.id === initial.planId)
     ? [{ id: initial.planId, name: initial.name, version: initial.version }, ...choices] : choices;
@@ -27,7 +31,7 @@ export default function PupilIntakeTimetable({ klass, choices, scopeKey, returnT
     queueMicrotask(() => { if (!abort.signal.aborted) { setPlan(null); setError(''); setBusy(true); } });
     void api.post<unknown>('/api/timplaner/gym/lasa', { planId }, abort.signal).then(raw => {
       const next = parseGymTimplan(raw, planId);
-      if (next.offeringId !== klass.offeringId) throw new Error('Avvikande utbildning.');
+      if (next.unitId !== unitId || next.offeringId !== klass.offeringId) throw new Error('Avvikande skola eller utbildning.');
       if (!abort.signal.aborted) setPlan(next);
     }).catch(caught => {
       if (abort.signal.aborted) return;
@@ -35,7 +39,7 @@ export default function PupilIntakeTimetable({ klass, choices, scopeKey, returnT
       else setError('Timplanen kunde inte läsas. Återgå och läs om klassens uppgifter.');
     }).finally(() => { if (!abort.signal.aborted) setBusy(false); });
     return () => abort.abort();
-  }, [klass.offeringId, onSessionLost, planId]);
+  }, [unitId, klass.offeringId, onSessionLost, planId]);
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] overflow-y-auto sm:max-w-3xl" showCloseButton={false}>
@@ -46,7 +50,12 @@ export default function PupilIntakeTimetable({ klass, choices, scopeKey, returnT
         <option value="">Välj fastställd timplan</option>
         {plans.map(item => <option value={item.id} key={item.id}>{item.name} · version {item.version}</option>)}
       </select></label>}
-      {!plans.length && <p>Fastställd timplan saknas för utbildningen. Öppna Timplaner för att ta fram underlaget. Klassfördelning och studieplansutkast kan hanteras här under tiden.</p>}
+      {checking ? <output>Kontrollerar klassens timplaner…</output> : !plans.length && <div className="space-y-3">
+        <p>Fastställd timplan saknas för utbildningen. Klassfördelning och studieplansutkast kan hanteras här under tiden.</p>
+        {task && <Button type="button" onClick={() => setPlanning(true)}>Öppna utbildningens timplaner</Button>}
+      </div>}
+      {planning && <PlanningAction unitId={unitId} schoolYear={schoolYear} offeringId={klass.offeringId}
+        backLabel={'Tillbaka till ' + klass.name} onClose={() => { setPlanning(false); onRefresh(); }} />}
       {busy && <output>Hämtar timplanen…</output>}
       {error && <p role="alert" className="validation-warning">{error}</p>}
       {!!plan && <ProtectedClassTimplans scopeKey={scopeKey} returnTo={returnTo} plan={plan} schoolYear={schoolYear} initialClassId={klass.id}

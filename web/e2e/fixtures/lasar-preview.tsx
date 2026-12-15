@@ -317,6 +317,7 @@ async function route(path: string, body: unknown): Promise<Reply> {
     if (path === '/api/lasar/lasa') {
       const q = parseLasarReadRequest(body);
       control.reads.push({ path, body: structuredClone(body) });
+      if (params.get('nyram') === '1' && control.reads.length > 1 && !frames.length) frames.push(frameV1);
       const s = storeOf(q.target);
       if (!s || q.schoolYear !== YEAR) return error(403, 'forbidden');
       if (q.target.kind === 'frame' && role !== 'huvudman') return error(403, 'forbidden');

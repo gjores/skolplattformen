@@ -2,7 +2,7 @@
 // hänger ihop och följer G1–G10 i kontexten. SQL, behörighet, Worker och installation prövas separat, och inget här är en verklig anslutning.
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { answerConfirm } from './helpers/confirm-dialog';
-import { classA, classB, journey, pupilUrl, shellUrl } from './fixtures/valplan-journey-data';
+import { classA, classB, id, journey, pupilUrl, schoolYear, shellUrl, unitId } from './fixtures/valplan-journey-data';
 
 const phone = (info: TestInfo) => info.project.name === 'phone';
 /** Varje inaktiverad knapp i flödet och texten som förklarar den (G3). */
@@ -231,4 +231,56 @@ test('tangentbordet räcker från raden till öppet val', async ({ page }, info)
   await tabsThrough(page, '.valplan-editor');
   await press(page.getByRole('button', { name: 'Öppna val', exact: true })); await expect(page.getByText(/^Öppet till /)).toBeVisible();
   expect(m.state.writes).toEqual(['save', 'set_policy', 'open_round']); m.verify();
+});
+
+test('Tjänstefördelning öppnar den utpekade klassens block och kontrollerar på nytt vid återgång', async ({page}) => {
+  const m = await journey(page, { organizationPending: true });
+  await page.goto(shellUrl);
+  await expect(page.getByText('Saknar block 2027/28')).toBeVisible();
+  await nav(page, 'Tjänstefördelning');
+  await expect(page.getByRole('button',{name:'Visa 1 hinder för publicering'})).toBeVisible();
+  await page.getByRole('button',{name:'Visa 1 hinder för publicering'}).click();
+  const before = page.url();
+  const source = page.getByRole('button',{name:/^(Öppna|Visa) Individuellt val för SA27B$/});
+  await source.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox',{name:/Klass SA27B/})).toBeChecked();
+  await expect(dialog.getByRole('checkbox',{name:/Klass SA27A/})).not.toBeChecked();
+  const read = page.waitForRequest('**/api/tjanst/plan/lasa');
+  await dialog.getByRole('button',{name:'Tillbaka till tjänstefördelningen'}).click();
+  await read;
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/Skapa undervisningsgrupper innan du fördelar tiden/)).toBeVisible();
+  await expect(source).toBeFocused();
+  expect(page.url()).toBe(before);
+  expect(m.state.writes).toEqual([]);
+  m.verify();
+});
+
+test('Tjänstefördelning fokuserar rätt grupp och visar ett externt rättat hinder först efter ny läsning', async ({page},info) => {
+  const m = await journey(page);
+  for (const [i, cls] of [classA, classB].entries()) {
+    m.state.groups.push({ id: id(800+i), unitId, schoolYear, name: `Psykologi ${cls.name}`, startsOn: '2027-07-01', endsOn: '2028-06-30',
+      course: { subjectCode: 'PSYL', subjectVersion: 1, itemCode: 'PSYL1000X', points: 50, languageCode: null },
+      minutesHt: 1200, minutesVt: 0, parallelSetId: id(900+i), classIds: [cls.id], origin: { kind: 'classes' }, revision: 1, active: true });
+  }
+  m.state.changedGroupId = id(801);
+  await page.goto(`${shellUrl.split('?')[0]}?vy=tjanst&tjpanel=publicering&planeringsskola=${unitId}&planeringslasar=${schoolYear}&termin=ht`);
+  const term = page.locator('.tjanst-term').getByRole('button',{name:'HT',exact:true});
+  if (!phone(info)) await expect(term).toHaveAttribute('aria-pressed','true');
+  const count = page.getByRole('button',{name:'Visa 1 hinder för publicering'});
+  await expect(count).toBeVisible();
+  const panel = page.locator('.tjanst-blockers');
+  await expect(panel.getByRole('button',{name:/Psykologi SA27A/})).toHaveCount(0);
+  await panel.getByRole('button',{name:/Psykologi SA27B/}).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'Psykologi SA27B',level:3})).toBeFocused();
+  // En annan handläggare har hunnit rätta gruppen. Ingen mutation från denna sida.
+  m.state.changedGroupId = null;
+  await dialog.getByRole('button',{name:'Tillbaka till tjänstefördelningen'}).click();
+  await expect(page.getByText(/Gruppens underlag är aktuellt/)).toBeVisible();
+  await expect(count).toHaveCount(0);
+  if (!phone(info)) await expect(term).toHaveAttribute('aria-pressed','true');
+  expect(m.state.writes).toEqual([]);
+  m.verify();
 });

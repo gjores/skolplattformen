@@ -31,9 +31,9 @@ type Pupil = { id: string; name: string; classId: string };
 const person = { bindingId: id(70), unitId, schoolName: 'Syntetiska gymnasiet', pupilId: id(60), pupilName: 'Syntetisk Elev A', bindingRevision: 1 };
 
 /** alreadyChosen: kursen Elev A redan har valt i ett annat block. Kurser klasserna läser fast ligger i classCourses. */
-export async function journey(page: Page, { alreadyChosen = 'FILS1000X' } = {}) {
+export async function journey(page: Page, { alreadyChosen = 'FILS1000X', organizationPending = false } = {}) {
   const pupils: Pupil[] = [{ id: id(60), name: 'Syntetisk Elev A', classId: classA.id }, { id: id(61), name: 'Syntetisk Elev B', classId: classB.id }];
-  const s = { valplans: [] as { catalogId: string; valplan: Valplan }[], guardian: null as boolean | null, round: null as Round | null, choices: new Map<string, Choice>(), groups: [] as Record<string, unknown>[], memberships: [] as Record<string, unknown>[], writes: [] as string[], errors: [] as string[], unexpected: [] as string[] };
+  const s = { changedGroupId: null as string | null, valplans: [] as { catalogId: string; valplan: Valplan }[], guardian: null as boolean | null, round: null as Round | null, choices: new Map<string, Choice>(), groups: [] as Record<string, unknown>[], memberships: [] as Record<string, unknown>[], writes: [] as string[], errors: [] as string[], unexpected: [] as string[] };
   const block = () => s.valplans[0]?.valplan as Valplan | undefined;
   const row = (excluded: readonly string[] = []) => ({ timplanId: id(1), timplanVersion: 1, rowKey, year: 1 as const, rowKind: 'block' as const, blockKind: 'individualChoice' as const, points: 200, minutesHt: 5400, minutesVt: 5400, classIds: [classA.id, classB.id], allowedLevelKeys: null,
     blocks: s.valplans.flatMap(v => v.valplan.rows.filter(l => l.rowKey === rowKey).map(l => ({ valplanId: v.valplan.id, classIds: [classA.id, classB.id].filter(c => !l.excludedClassIds.includes(c) && !excluded.includes(c)) }))), planName: 'SA27 – samhälle', rowLabel: 'Individuellt val', classes: [classA, classB] });
@@ -52,9 +52,12 @@ export async function journey(page: Page, { alreadyChosen = 'FILS1000X' } = {}) 
   const version = { id: id(90), versionNo: 1, status: 'draft', contentHash: `sha256:${'4a'.repeat(32)}`, basedOnVersionId: null, publishedAt: null, publishedByName: null };
   const teachers = [{ personId: id(91), displayName: 'Anna Syntetisk', draft: false, shareHere: null }];
   const needs = (classId: string) => s.groups.length ? [] : [{ sourceKind: 'class_timplan', sourceKey: `class_timplan:${classId}:${schoolYear}:${rowKey}`, rowKey, label: 'Individuellt val', needHt: 5400, needVt: 5400, needBasis: 'terms', organizationPending: true }];
-  const tjanstRead = () => ({ contractVersion: 'tjanst_v1', unitId, schoolName: 'Syntetiska gymnasiet', schoolYear, revision: 1, version, versions: [version], teachers, joints: [], sharing: [], specials: [], rows: [], blockers: [], actions: [...TJANST_PLAN_ACTIONS], capabilities: { canEdit: true, canPublish: true, canReadHistory: true },
+  const tjanstRead = () => ({ contractVersion: 'tjanst_v1', unitId, schoolName: 'Syntetiska gymnasiet', schoolYear, revision: 1, version, versions: [version], teachers, joints: [], sharing: [], specials: [], rows: [], blockers: organizationPending && !s.groups.length ? [{ code: 'organization_pending', message: 'Skapa undervisningsgrupper.' }]
+      : s.changedGroupId ? [{ code: 'group_sources_changed', message: 'Stäm av gruppen.' }] : [],
+    actions: [...TJANST_PLAN_ACTIONS].filter(a => !(organizationPending || s.changedGroupId) || a !== 'publish'),
+    capabilities: { canEdit: true, canPublish: !(organizationPending || s.changedGroupId), canReadHistory: true },
     classes: [classA, classB].map(k => ({ classId: k.id, name: k.name, aplMinutes: null, link: { linkRevision: 0, timplanId: id(1), seriesId: id(4), seriesName: 'SA27 – samhälle', timplanVersion: 1, column: 'ar1', schoolform: 'gymnasium' }, needs: needs(k.id) })),
-    groups: s.groups.map(g => ({ sourceKind: 'study_group', sourceKey: `study_group:${g.id}:${schoolYear}`, rowKey: `group:${g.id}`, label: g.name, name: g.name, groupId: g.id, blockId: null, optionId: null, subjectCode: (g.course as { subjectCode: string }).subjectCode, levelCode: (g.course as { itemCode: string }).itemCode, language: null, groupRevision: 1, classIds: g.classIds, sourceRefs: [], needHt: g.minutesHt, needVt: g.minutesVt, needBasis: 'terms', stale: false })) });
+    groups: s.groups.map(g => ({ sourceKind: 'study_group', sourceKey: `study_group:${g.id}:${schoolYear}`, rowKey: `group:${g.id}`, label: g.name, name: g.name, groupId: g.id, blockId: null, optionId: null, subjectCode: (g.course as { subjectCode: string }).subjectCode, levelCode: (g.course as { itemCode: string }).itemCode, language: null, groupRevision: 1, classIds: g.classIds, sourceRefs: [], needHt: g.minutesHt, needVt: g.minutesVt, needBasis: 'terms', stale: g.id === s.changedGroupId })) });
 
   function saveBlock(command: ValplanCommand) {
     const stored = { ...command.valplan, revision: command.expectedRevision + 1 };

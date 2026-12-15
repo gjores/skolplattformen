@@ -257,6 +257,8 @@ export default function PupilIntakeWorkspace({ context, epoch, schoolYear, setup
   const nextDraftRows = rows.filter(row => allocationRows.some(item => item.placementId === row.placementId));
   const receiptNames = new Map([...(action?.rows ?? []), ...rows].map(row => [row.placementId, row.name]));
   const sourceClass = roster?.classes.find(item => item.id === focusClassId);
+  const timetableClass = roster?.classes.find(item => item.id === timetable?.id);
+  const classChoices = roster?.timetableChoices.filter(item => item.offeringId === timetableClass?.offeringId) ?? [];
   const missingClass = embedded && !!focusClassId && !!roster && !sourceClass;
   const returnButton = onReturnToSource && <Button type="button" variant="outline" disabled={busy || !!request || blockedNavigation}
     onClick={onReturnToSource}><ArrowLeft aria-hidden="true" />{returnLabel}</Button>;
@@ -399,7 +401,8 @@ export default function PupilIntakeWorkspace({ context, epoch, schoolYear, setup
       {!action && failure && <p role="alert" className="validation-warning">{failure.message}</p>}
     </div>
 
-    {timetable && <PupilIntakeTimetable key={timetable.id} klass={timetable} choices={roster?.timetableChoices ?? []} scopeKey={scopeKey} returnTo={location}
+    {timetableClass && <PupilIntakeTimetable key={[unitId, timetableClass.id, timetableClass.offeringId, timetableClass.timetable?.planId, ...classChoices.map(item => item.id)].join('/')}
+      klass={timetableClass} choices={classChoices} scopeKey={scopeKey} returnTo={location} unitId={unitId} checking={loading} onRefresh={refresh}
       schoolYear={schoolYear} onSessionLost={onSessionLost} onClose={() => { if (blockedNavigation) return; setTimetable(null); refresh(); restoreFocus(); }} />}
     {swedishBatch && <PupilIntakeSwedishBatch unitId={unitId} on={on} today={today}
       rows={marked.map(row => ({ name: row.name, startsOn: row.startsOn, endsOn: row.endsOn, study: studyRows.get(row.placementId) }))}

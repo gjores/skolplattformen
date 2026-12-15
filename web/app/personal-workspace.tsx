@@ -286,6 +286,13 @@ function PersonCard({ person, today, schoolName, onOpen }: { person: TjanstPerso
 }
 
 type PersonDraft = { givenName: string; familyName: string; externalId: string | null; externalIdSource: string | null };
+function focusFirstError(id: string, errors: Record<string, string>) {
+  const [first] = Object.keys(errors);
+  if (!first) return false;
+  requestAnimationFrame(() => document.getElementById(`${id}-${first}`)?.focus());
+  return true;
+}
+
 function PersonDialog({ person, checking, onClose, onSave }: { person: TjanstPerson | null; checking: boolean; onClose: () => void; onSave: (draft: PersonDraft) => Promise<TjanstOutcome> }) {
   const id = useId();
   const [given, setGiven] = useState(person?.givenName ?? ''), [family, setFamily] = useState(person?.familyName ?? '');
@@ -299,7 +306,7 @@ function PersonDialog({ person, checking, onClose, onSave }: { person: TjanstPer
     if (!family.trim()) next.family = 'Ange efternamn.';
     if (!!external.trim() !== !!source.trim()) next[external.trim() ? 'source' : 'external'] = external.trim() ? 'Ange källa för det externa ID:t.' : 'Ange externt ID eller töm källan.';
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (focusFirstError(id, next)) return;
     void run(() => onSave({ givenName: given.trim(), familyName: family.trim(), externalId: external.trim() || null, externalIdSource: external.trim() ? source.trim() : null }));
   }
   return <Shell open busy={busy} title={person ? 'Ändra uppgifter' : 'Lägg till person'} description="Personnummer registreras inte här. Ett externt ID från ett annat system kan anges med sin källa." onClose={onClose}>
@@ -326,17 +333,18 @@ function EmploymentDialog({ employment, checking, onClose, onSave }: { employmen
     const next: Record<string, string> = {};
     if (!percent.trim()) next.percent = 'Ange tjänstgöringsgrad.'; else { const e = percentError(percent); if (e) next.percent = e; }
     if (!/^\d{4}-\d{2}-\d{2}$/u.test(from)) next.from = 'Ange datum.';
-    if (to && to < from) next.to = 'Slutdatum kan inte vara före startdatum.';
+    if (to && to < from) next.to = `Inget sparades. Ange ett slutdatum tidigast ${from} eller lämna fältet tomt.`;
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (focusFirstError(id, next)) return;
     void run(() => onSave({ percent: Number(percent), startsOn: from, endsOn: to || null }));
   }
   return <Shell open busy={busy} title={employment ? 'Ändra anställningen' : 'Lägg till anställning'} description="Tjänstgöringsgraden är taket för personens andelar på skolorna. Avtal och arbetstidsramar registreras inte här." onClose={onClose}>
     <Problems failure={failure} summary={Object.values(errors).some(Boolean)} checking={checking}/>
     <form className="protected-form tjanst-form" noValidate onSubmit={e => { e.preventDefault(); submit(); }}>
       <Field id={`${id}-percent`} label="Tjänstgöringsgrad (%)" error={errors.percent}><input {...described(`${id}-percent`, errors.percent)} inputMode="numeric" value={percent} disabled={busy} onChange={e => setPercent(e.target.value)}/></Field>
-      <Field id={`${id}-from`} label="Gäller från" error={errors.from}><DatePicker {...described(`${id}-from`, errors.from)} value={from} disabled={busy} onValueChange={setFrom}/></Field>
-      <Field id={`${id}-to`} label="Gäller till (valfritt)" error={errors.to}><DatePicker {...described(`${id}-to`, errors.to)} value={to} min={from || undefined} disabled={busy} onValueChange={setTo}/></Field>
+      <Field id={`${id}-from`} label="Gäller från" error={errors.from}><DatePicker {...described(`${id}-from`, errors.from)} value={from} disabled={busy} onValueChange={value => { setFrom(value); setErrors(old => ({ ...old, from: '', to: '' })); }}/></Field>
+      <Field id={`${id}-to`} label="Gäller till (valfritt)" error={errors.to}><DatePicker {...described(`${id}-to`, errors.to)} value={to} min={from || undefined} disabled={busy} onValueChange={value => { setTo(value); setErrors(old => ({ ...old, to: '' })); }}/></Field>
+      {errors.to && <Button type="button" variant="outline" onClick={() => document.getElementById(`${id}-to`)?.focus()}>Rätta slutdatum</Button>}
       <div className="mandate-actions"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Stäng utan att spara</Button><Button type="submit" disabled={busy}>{busy ? 'Sparar…' : 'Spara anställningen'}</Button></div>
     </form>
   </Shell>;
@@ -369,17 +377,23 @@ function DutiesDialog({ employment, units, checking, onClose, onSave }: { employ
   const capacity = failure?.code === 'tjanst_capacity_exceeded' ? `Andelarna blir ${total} %, men tjänstgöringsgraden är ${employment.percent} %. Minska någon andel.` : null;
   const shownFailure = capacity ? null : failure;
   const sumError = over ?? capacity;
-  const update = (index: number, patch: Partial<DutyLine>) => setLines(current => current.map((l, i) => i === index ? { ...l, ...patch } : l));
+  const update = (index: number, patch: Partial<DutyLine>) => {
+    setLines(current => current.map((l, i) => i === index ? { ...l, ...patch } : l));
+    setErrors(old => ({ ...old,
+      ...(patch.percent !== undefined && { [`p${index}`]: '' }),
+      ...(patch.startsOn !== undefined && { [`f${index}`]: '' }),
+      ...(patch.startsOn !== undefined || patch.endsOn !== undefined || patch.percent === '' ? { [`t${index}`]: '' } : {}) }));
+  };
   function submit() {
     const next: Record<string, string> = {};
     lines.forEach((l, i) => {
       if (l.percent.trim() === '') return;
       const e = percentError(l.percent); if (e) next[`p${i}`] = 'Ange en andel mellan 1 och 100 %.';
       if (!/^\d{4}-\d{2}-\d{2}$/u.test(l.startsOn)) next[`f${i}`] = 'Ange datum.';
-      if (l.endsOn && l.endsOn < l.startsOn) next[`t${i}`] = 'Slutdatum kan inte vara före startdatum.';
+      if (l.endsOn && l.endsOn < l.startsOn) next[`t${i}`] = `Inget sparades. Ange ett slutdatum tidigast ${l.startsOn} eller lämna fältet tomt.`;
     });
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (focusFirstError(id, next)) return;
     void run(() => onSave(filled.map(l => ({ dutyId: l.dutyId, unitId: l.unitId, percent: Number(l.percent), startsOn: l.startsOn, endsOn: l.endsOn || null }))));
   }
   return <Shell open busy={busy} title="Fördela på skolor" description={`Anställning ${employment.percent} % · ${period(employment.startsOn, employment.endsOn)}. Lämna andelen tom för skolor där personen inte arbetar.`} onClose={onClose}>
@@ -392,6 +406,7 @@ function DutiesDialog({ employment, units, checking, onClose, onSave }: { employ
             inputMode="numeric" value={l.percent} disabled={busy} onChange={e => update(i, { percent: e.target.value })}/></Field>
           <Field id={`${id}-f${i}`} label={`Gäller från, ${name}`} error={errors[`f${i}`]}><DatePicker {...described(`${id}-f${i}`, errors[`f${i}`])} value={l.startsOn} disabled={busy} onValueChange={v => update(i, { startsOn: v })}/></Field>
           <Field id={`${id}-t${i}`} label={`Gäller till, ${name} (valfritt)`} error={errors[`t${i}`]}><DatePicker {...described(`${id}-t${i}`, errors[`t${i}`])} value={l.endsOn} disabled={busy} onValueChange={v => update(i, { endsOn: v })}/></Field>
+          {errors[`t${i}`] && <Button type="button" variant="outline" onClick={() => document.getElementById(`${id}-t${i}`)?.focus()}>Rätta slutdatum för {name}</Button>}
         </fieldset>;
       })}
       <output className="personal-sum">Fördelat: {total} av {employment.percent} %</output>

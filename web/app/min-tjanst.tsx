@@ -131,11 +131,13 @@ function Workspace({ context, identityKey, currentSchoolYear, onSessionLost }: M
     <div className="tjanst-messages">
       {recovery && (recovery.kind === 'notice' ? <output className="admin-notice"><span>{recovery.text}</span></output> : <div role="alert" className="validation-warning"><p>{recovery.text}</p></div>)}
       {readError && <div role="alert" className="validation-warning"><p>{readError.text}</p>{readError.correlationId && <p>Referens: {readError.correlationId}</p>}
+        {readError.text === UNBOUND && <Button variant="outline" disabled={loading} onClick={refresh}>Kontrollera igen</Button>}
         {readError.retry && <Button variant="outline" aria-label="Hämta din tjänst igen" onClick={refresh}>Hämta igen</Button>}</div>}
       {loading && <output aria-busy="true">Hämtar din tjänst…</output>}
     </div>
     {data && publications.length === 0 && <div className="admin-empty tjanst-state"><h2>Ingen publicerad tjänst ännu</h2>
-      <p>Rektor har inte publicerat tjänstefördelningen för läsåret {yearLabel(currentSchoolYear)}. Du ser din tjänst här när den är publicerad.</p></div>}
+      <p>Det finns ingen publicerad tjänst att visa för dig läsåret {yearLabel(currentSchoolYear)}. Kontakta rektor om du väntar på din tjänst.</p>
+      {!readError && <Button variant="outline" disabled={loading} onClick={refresh}>Kontrollera igen</Button>}</div>}
     {data && publications.map(p => <PublicationCard key={p.versionId} publication={p} name={data.person.displayName} many={publications.length > 1} busyRead={loading}
       canAck={data.capabilities.canAck && !!scope} canComment={data.capabilities.canComment && !!scope} send={send}
       onSaved={reply => { if (active.current) { setData(reply); refresh(); } }}/>)}

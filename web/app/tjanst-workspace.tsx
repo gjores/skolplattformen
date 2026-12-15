@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckCheck, Plus, UserRoundPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { BlockerTarget } from '@/lib/tjanst-blocker-actions.ts';
+import { organizationCheck, organizationTasks, type TjanstAtgard, type BlockerTarget } from '@/lib/tjanst-blocker-actions.ts';
+import { TaskDialog, useTaskContext } from './task-dialog';
+import ProtectedValplaner from './protected-valplaner';
+import ProtectedStudyGroups from './protected-study-groups';
 import TjanstMatrixActions from './tjanst-matrix-actions';
 import { TjanstActionMenu, actionOrigin } from './tjanst-action-menu';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -62,7 +65,7 @@ export type TjanstWorkspaceProps = { context: ActiveContext; epoch: number; unit
   /** Krävs för skrivningar: journalen binds till inloggad identitet och uppdrag (tjanst-journal). */
   identityKey?: string | null; feedback?: TjanstFeedback; onOpenElectiveBlocks?: () => void; onOpenGroups?: () => void; onOpenClassLinks?: TjanstOpenClassLinks; onSessionLost?: () => void;
   /** Huvudmannens Visa fördelningen (Bemanning): skrivskyddad, utan åtgärdsrad, panel och beslutsknapp (D-01). */
-  readOnly?: boolean;
+  readOnly?: boolean; initialBlocker?: string; embedded?: boolean;
   /** Versionen som läses först. Bemanning skickar skolans publicerade version, så att huvudmannen aldrig ser rektors utkast (WR-07). */
   versionId?: string | null };
 
@@ -124,8 +127,14 @@ export default function TjanstWorkspace(props: TjanstWorkspaceProps) {
   return <Workspace key={`${props.epoch}-${props.context.assignmentId}-${props.unitId ?? 'alla'}-${props.schoolYear}-${props.versionId ?? 'aktuell'}`} {...props}/>;
 }
 
-function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: feedbackProp, onOpenClassLinks, onOpenElectiveBlocks, onOpenGroups, onSessionLost, readOnly = false, versionId: startVersion = null }: TjanstWorkspaceProps) {
-  const [initial] = useState(readLocation);
+function Workspace({ context, initialBlocker, embedded = false, unitId, schoolYear, identityKey = null, feedback: feedbackProp, onOpenClassLinks, onOpenElectiveBlocks, onOpenGroups, onSessionLost, readOnly = false, versionId: startVersion = null }: TjanstWorkspaceProps) {
+  const [initial] = useState<ReturnType<typeof readLocation>>(() => embedded
+    ? { view: 'matris', term: 'ar', saved: { filter: EMPTY_FILTER, classId: '', personId: '', autoLens: false } }
+    : readLocation());
+  const taskContext = useTaskContext();
+  const [organizationTask, setOrganizationTask] = useState<TjanstAtgard | null>(null);
+  const [organizationReview, setOrganizationReview] = useState<{ task: TjanstAtgard; after: number } | null>(null);
+  const taskOrigin = useRef<HTMLElement | null>(null);
   const [autoLens, setAutoLens] = useState(initial.saved.autoLens);
   const [allocationStart, setAllocationStart] = useState<string | null>(null);
   const [swedishOrganization, setSwedishOrganization] = useState<{ classId: string; trigger: HTMLButtonElement } | null>(null);
@@ -143,6 +152,7 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
   const [notice, setNotice] = useState<string | null>(null), [pageError, setPageError] = useState<TjanstFailure | null>(null), [pendingCheck, setPendingCheck] = useState(false), [recovering, setRecovering] = useState(true);
   const [dialog, setDialog] = useState<Dialog | null>(null), [marked, setMarked] = useState<string[]>([]), [markError, setMarkError] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(() => {
+    if (embedded || initialBlocker) return !!initialBlocker;
     const query = new URLSearchParams(window.location.search);
     return query.get('tjpanel') === 'publicering' && query.get('planeringsskola') === unitId
       && query.get('planeringslasar') === String(schoolYear);
@@ -172,6 +182,19 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
   const editableNow = useRef(false);
   const viewHeading = useRef<HTMLHeadingElement>(null), headingId = useId(), pendingFocus = useRef<HTMLElement | null>(null), reading = useRef(false);
   const pendingMatrixFocus = useRef(false);
+  const focusedBlocker = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialBlocker || focusedBlocker.current === initialBlocker || !data || loading || readOnly || !panelOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const panel = document.getElementById(`${headingId}-publish`);
+      if (!panel) return;
+      const target = panel.querySelector<HTMLElement>(`[data-tjanst-blocker="${CSS.escape(initialBlocker)}"]`) ?? panel;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+      focusedBlocker.current = initialBlocker;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialBlocker, data, loading, headingId, readOnly, panelOpen]);
   // En läsning som redan har startat men ännu inte renderat inert får inte förbruka fokusmålet: cellen kan ersättas av läsningen
   // och fokus skulle då gå förlorat (faktiskt prov 05.1-22). Målet ligger kvar tills läsningen är klar.
   const applyFocus = useCallback(() => {
@@ -371,12 +394,13 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
   const saved = useMemo<Saved>(() => ({ filter, classId, personId, autoLens }), [filter, classId, personId, autoLens]);
   const savedRef = useRef(saved);
   useLayoutEffect(() => { savedRef.current = saved; });
-  useEffect(() => { writeLocation(initial.view, initial.term, initial.saved, 'replace'); }, [initial]);
+  useEffect(() => { if (!embedded) writeLocation(initial.view, initial.term, initial.saved, 'replace'); }, [initial, embedded]);
   useEffect(() => {
+    if (embedded) return;
     const pop = () => { setMatrixFeedback(null); const next = readLocation(); savedRef.current = next.saved; setAutoLens(next.saved.autoLens); setView(next.view); setTerm(next.term); setFilter(next.saved.filter); setClassId(next.saved.classId); setPersonId(next.saved.personId); };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
-  }, []);
+  }, [embedded]);
   // 05.1-34: Fördela öppnar med linsen Ofördelat; Alla behov väljs uttryckligen (till exempel för en andra lärare).
   // Linsen delas mellan vyerna. En lins som Fördela satte automatiskt återställs när vyn lämnas, så att matrisen inte döljer fördelade rader.
   function chooseView(next: TjanstView, patch?: Partial<Saved>) {
@@ -388,7 +412,7 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
       : view === 'fordela' && current.autoLens && current.filter.lens === 'ofordelat' ? 'alla' as const : current.filter.lens;
     const saved = { ...current, filter: { ...current.filter, lens }, autoLens: automatic };
     savedRef.current = saved; setAutoLens(saved.autoLens); setFilter(saved.filter); setClassId(saved.classId); setPersonId(saved.personId);
-    setAllocationStart(null); setView(next); setMarkError(null); writeLocation(next, term, saved, next === view ? 'replace' : 'push');
+    setAllocationStart(null); setView(next); setMarkError(null); if (!embedded) writeLocation(next, term, saved, next === view ? 'replace' : 'push');
   }
   // 05.1-27: kursnamn och samläsningsmärke leder till Per kurs/ämne. Kursen filtreras på kurskod; samläsningen fokuseras.
   const [focusJoint, setFocusJoint] = useState<string | null>(null);
@@ -401,13 +425,13 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
     chooseView('fordela', { filter: { ...EMPTY_FILTER, classId: cls.classId, course: courseCode(need) }, autoLens: false });
     setAllocationStart(sourceKey);
   }
-  function chooseTerm(next: TjanstTermView) { if (next === term) return; setMatrixFeedback(null); setTerm(next); writeLocation(view, next, savedRef.current, 'push'); }
+  function chooseTerm(next: TjanstTermView) { if (next === term) return; setMatrixFeedback(null); setTerm(next); if (!embedded) writeLocation(view, next, savedRef.current, 'push'); }
   function patchSaved(patch: Partial<Saved>) {
     setMatrixFeedback(null);
     const next = { ...savedRef.current, ...patch };
     savedRef.current = next; if (patch.autoLens !== undefined) setAutoLens(patch.autoLens);
     if (patch.filter) setFilter(patch.filter); if (patch.classId !== undefined) setClassId(patch.classId); if (patch.personId !== undefined) setPersonId(patch.personId);
-    writeLocation(view, term, next, 'replace');
+    if (!embedded) writeLocation(view, term, next, 'replace');
   }
 
   // Rektor och administratör får lärarnas återkoppling i läsningen; huvudmannens läsning har den aldrig (lib/server/tjanst.ts).
@@ -513,12 +537,33 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
     const vacant = data.rows.find(r => r.sourceKey === target.sourceKey && r.personId === null && r.jointGroupId === null);
     return vacant ? { ...target, rowId: vacant.id } : target;
   }
+  const canOrganize = !!data && data.capabilities.canEdit && !readOnly && !versionId &&
+    (context.function === 'rektor' || context.function === 'administrator');
+  function openOrganization(sourceKey?: string, from = document.activeElement) {
+    if (!data || !canOrganize || loading || busy || quickBusy || checking || pendingCheck) return;
+    const task = organizationTasks(data).find(t => t.sourceKey === sourceKey);
+    if (!task) {
+      setNotice('Raden kan inte kopplas till ett aktuellt block eller en grupp. Hämta aktuellt läge och granska underlaget.');
+      return;
+    }
+    taskOrigin.current = from instanceof HTMLElement ? from : viewHeading.current;
+    setOrganizationReview(null);
+    setOrganizationTask(task);
+  }
+  function returnFromOrganization() {
+    if (!organizationTask) return;
+    pendingFocus.current = taskOrigin.current;
+    originCell.current = null;
+    setOrganizationReview({ task: organizationTask, after: readDone });
+    setOrganizationTask(null);
+    refresh();
+  }
   async function assignMatrix(target: TjanstCellTarget, from: HTMLElement, advanced = false) {
     if (quickRunning.current || !can('save_row') || !data) return;
     const entry = groups.flatMap(g => g.entries).find(e => e.need.sourceKey === target.sourceKey);
     if (!entry) return;
     const { need, cov } = entry;
-    if (need.organizationPending) { onOpenElectiveBlocks?.(); return; }
+    if (need.organizationPending) { openOrganization(need.sourceKey, from); return; }
     const ht = need.needHt === null ? null : Math.max(0, need.needHt - cov.covered.ht);
     const vt = need.needVt === null ? null : Math.max(0, need.needVt - cov.covered.vt);
     const effective = vacantTarget(target);
@@ -593,8 +638,12 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
   }
   function openBlockerTarget(target: BlockerTarget, from: HTMLElement) {
     if (!data || loading || busy || quickBusy || checking || pendingCheck) return;
-    if (target.kind === 'elective_blocks') { onOpenElectiveBlocks?.(); return; }
-    if (target.kind === 'study_groups') { onOpenGroups?.(); return; }
+    if (target.kind === 'elective_blocks' || target.kind === 'study_groups') {
+      if (!canOrganize) { setNotice('Be rektor eller en administratör med rätt uppdrag att granska gruppindelningen.'); return; }
+      const fallback = target.kind === 'elective_blocks' ? onOpenElectiveBlocks : onOpenGroups;
+      if (!target.sourceKey && fallback) fallback(); else openOrganization(target.sourceKey, from);
+      return;
+    }
     const need = 'sourceKey' in target ? groups.flatMap(g => g.entries).find(e => e.need.sourceKey === target.sourceKey) : null;
     if (target.kind === 'row' && need) {
       const row = data.rows.find(r => r.id === target.rowId && r.sourceKey === target.sourceKey);
@@ -636,6 +685,17 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
   const base = { checking, open: true, disabled: busy || checking || pendingCheck || recovering || supportBusy || !!supportError, form, onField, supportNotice };
   return <div className="admin-workspace protected-admin tjanst" aria-busy={loading}>
     <Heading schoolName={data?.schoolName ?? null} schoolYear={schoolYear} forms={schoolforms} admin={context.function === 'administrator'} readOnly={readOnly}/>
+    {organizationTask && canOrganize && <TaskDialog title={organizationTask.label} backLabel="Tillbaka till tjänstefördelningen"
+      dirtyPrefix={organizationTask.kind === 'elective_blocks' ? 'valplan-' : 'study-groups-'} onClose={returnFromOrganization}>
+      {organizationTask.kind === 'elective_blocks'
+        ? <ProtectedValplaner unitId={unitId} schoolYear={schoolYear} scopeKey={taskContext?.scopeKey ?? scopeKey}
+            initialRow={organizationTask.row} onSessionLost={() => lost.current?.()}/>
+        : <ProtectedStudyGroups unitId={unitId} schoolYear={schoolYear} scopeKey={taskContext?.scopeKey ?? scopeKey}
+            initialGroupId={organizationTask.groupId} onSessionLost={() => lost.current?.()}/>}
+    </TaskDialog>}
+    {organizationReview && data && !versionId && <output className="admin-notice">{organizationReview.task.label} · {
+      loading || readDone === organizationReview.after ? 'Kontrollerar underlaget…' : readError ? 'Underlaget kunde inte kontrolleras. Hämta aktuellt läge.'
+        : organizationCheck(data, organizationReview.task)}</output>}
     {data && <div className="tjanst-status protected-card">
       <div className="tjanst-status-main">
         {context.function === 'huvudman' && <span>Huvudmannen följer upp bemanningen. Rektor fastställer och publicerar skolans fördelning.</span>}
@@ -654,6 +714,8 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
         {!readOnly && <Button variant="outline" aria-expanded={panelOpen} onClick={() => setPanelOpen(v => !v)}>{showPublicationStatus ? panelOpen ? 'Dölj publiceringsstatus' : 'Publiceringsstatus' : panelOpen ? 'Dölj Fastställ och publicera' : 'Fastställ och publicera'}</Button>}
       </div>
       {viewingOld && data.version && <p className="tjanst-readonly">Du läser version {data.version.versionNo} skrivskyddat{data.version.publishedAt ? `, publicerad ${dateText(data.version.publishedAt)} av ${data.version.publishedByName}` : ''}. {published && published.id !== data.version.id ? `Lärarna ser version ${published.versionNo}.` : data.version.status === 'published' ? `Lärarna ser den här versionen.` : ''}</p>}
+      {panelOpen && initialBlocker && !readOnly && !loading && !readError && !versionId && !data.blockers.some(b => b.code === initialBlocker) &&
+        <output>Hindret från Start finns inte längre i den aktuella fördelningen.</output>}
       {panelOpen && !readOnly && <TjanstPublishPanel id={`${headingId}-publish`} onBlockerAction={openBlockerTarget} navigationBusy={loading || busy || quickBusy || checking || pendingCheck} data={data} currentPublication={currentPublication} phone={phone} busy={!editable || loading} feedback={feedback} rector={context.function === 'rektor'} onPublish={() => open({ kind: 'confirm', confirm: 'publish', id: data.version!.id }, document.activeElement as HTMLElement)}
         onDiscard={() => open({ kind: 'confirm', confirm: 'discard', id: data.version!.id }, document.activeElement as HTMLElement)}/>}
     </div>}
@@ -729,7 +791,7 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
         {onOpenClassLinks && <TjanstClassLinkButtons onOpen={onOpenClassLinks}/>}</div>
       : hasFilter && filtered.length === 0 && !teachingGroupEntries(data, filter, term, matrixFeedback?.filterKey === matrixFilterKey ? matrixFeedback.sourceKey : undefined).length && (shownView === 'matris' || shownView === 'kurs' || shownView === 'fordela') ? <div className="admin-empty tjanst-state"><p>Inga rader matchar filtret.</p><Button variant="outline" onClick={() => patchSaved({ filter: EMPTY_FILTER })}>Rensa filter</Button></div>
       : shownView === 'matris' ? <section aria-label="Matris"><TjanstMatrix data={data} groups={filtered} teachers={columns} term={term} editable={editable && can('save_row')} onOpenClassLinks={onOpenClassLinks}
-          onGroupBody={setMatrixGroupBody} additionalCoverage={teachingGroupEntries(data, filter, term, matrixFeedback?.filterKey === matrixFilterKey ? matrixFeedback.sourceKey : undefined)} onOpenElectiveBlocks={()=>onOpenElectiveBlocks?.()}
+          onGroupBody={setMatrixGroupBody} additionalCoverage={teachingGroupEntries(data, filter, term, matrixFeedback?.filterKey === matrixFilterKey ? matrixFeedback.sourceKey : undefined)} onOpenElectiveBlocks={canOrganize ? openOrganization : undefined}
           advanced={matrixAdvanced}
           feedback={versionId ? null : matrixFeedback} undoSourceKey={matrixUndo && undoMatches(data, matrixUndo) ? matrixUndo.row.sourceKey : null}
           onUndo={() => void undoMatrix()} undoDisabled={!editable || loading}
@@ -738,7 +800,7 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
           onOpenSharing={can('save_sharing') ? (sourceKey, from) => open({ kind: 'sharing', sourceKey }, from) : undefined}
           onJoint={(jointId, from, advanced, target) => advanced || !target ? open({ kind: 'joint', rowIds: data.joints.find(j => j.id === jointId)?.rowIds ?? [], jointId }, from) : open({ kind: 'matrixActions', target }, from)}/></section>
       : shownView === 'fordela' && !filtered.length && teachingGroupEntries(data, filter, term).length > 0 ? <p>Fördela lärartiden på undervisningsgrupperna nedan.</p>
-      : shownView === 'fordela' ? <TjanstAllocation data={data} groups={filtered} term={term} lens={filter.lens} onOpenElectiveBlocks={()=>onOpenElectiveBlocks?.()} editable={editable && can('save_row')} phone={phone} onOpenCourse={openCourse}
+      : shownView === 'fordela' ? <TjanstAllocation data={data} groups={filtered} term={term} lens={filter.lens} onOpenElectiveBlocks={canOrganize ? openOrganization : undefined} editable={editable && can('save_row')} phone={phone} onOpenCourse={openCourse}
           drafts={versionId ? {} : allocationDrafts} onDraft={updateAllocationDraft}
           initialSourceKey={allocationStart}
           loadSupport={(sourceKey, rowId) => loadPreview({ unitId: data.unitId, schoolYear: data.schoolYear, mode: 'row', sourceKey, rowId })}
@@ -749,7 +811,7 @@ function Workspace({ context, unitId, schoolYear, identityKey = null, feedback: 
       : !filtered.length && teachingGroupEntries(data, filter, term).length > 0 ? null : <TjanstCourseView data={data} groups={filtered} onAllocate={can('save_row') ? openAllocation : undefined} editable={can('save_joint')} marked={marked} visible={visibleKeys} markError={markError} focusJointId={focusJoint} onFocusedJoint={clearFocusJoint} onMark={ids => { setMarked(ids); setMarkError(null); }} onLink={linkMarked}
           onEditJoint={(joint, from) => open({ kind: 'joint', rowIds: joint.rowIds, jointId: joint.id }, from)} onDissolve={(joint, from) => open({ kind: 'confirm', confirm: 'dissolve', id: joint.id }, from)}/>}
     </div>}
-    {data && <TjanstGroupMatrix key={`${data.unitId}:${data.schoolYear}:${versionId ?? 'draft'}`} data={data} teachers={columns} filter={shownView === 'klass' ? { ...EMPTY_FILTER, classId: effectiveClass } : filter} term={term} editable={editable && can('save_row')} phone={phone} advanced={matrixAdvanced} inMatrix={shownView === 'matris'} matrixBody={matrixGroupBody} visible={['matris','fordela','klass','kurs'].includes(shownView)} onFeedback={(sourceKey, text) => setMatrixFeedback({ filterKey: matrixFilterKey, sourceKey, text })} onOpenCourse={openCourse} onBusy={setQuickBusy} onOpenBlocks={onOpenGroups} loadPreview={loadPreview}
+    {data && <TjanstGroupMatrix key={`${data.unitId}:${data.schoolYear}:${versionId ?? 'draft'}`} data={data} teachers={columns} filter={shownView === 'klass' ? { ...EMPTY_FILTER, classId: effectiveClass } : filter} term={term} editable={editable && can('save_row')} phone={phone} advanced={matrixAdvanced} inMatrix={shownView === 'matris'} matrixBody={matrixGroupBody} visible={['matris','fordela','klass','kurs'].includes(shownView)} onFeedback={(sourceKey, text) => setMatrixFeedback({ filterKey: matrixFilterKey, sourceKey, text })} onOpenCourse={openCourse} onBusy={setQuickBusy} onOpenBlocks={onOpenGroups} onReviewGroup={canOrganize ? openOrganization : undefined} loadPreview={loadPreview}
       onSave={(change, accepted) => sendPrepared(change, detail => { accepted?.(detail); return ''; }, () => active.current && !phoneRef.current, true)}/>}
     {data && data.rows.some(r => r.sourceKind !== 'class_timplan' ? !data.groups?.some(group => group.sourceKey === r.sourceKey) : !groups.some(g => g.entries.some(e => e.need.sourceKey === r.sourceKey && !e.need.organizationPending))) && <section className="protected-card"><h2>Sparade rader som behöver stämmas av</h2><p>Granska dessa fördelningar mot aktuellt underlag. En tidigare klassram kan ha ersatts av undervisningsgrupper.</p>
       {data.rows.filter(r => r.sourceKind !== 'class_timplan' ? !data.groups?.some(group => group.sourceKey === r.sourceKey) : !groups.some(g => g.entries.some(e => e.need.sourceKey === r.sourceKey && !e.need.organizationPending))).map(r => <div key={r.id}><span>{rowName(r).teacher} · {rowName(r).course} · {rowName(r).cls} · HT {formatTime(r.teacherHt)} · VT {formatTime(r.teacherVt)}</span>

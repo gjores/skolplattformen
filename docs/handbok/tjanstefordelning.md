@@ -6,6 +6,10 @@ I **Tjänstefördelning** fördelar rektor skolans undervisning och specialuppdr
 
 Lägg skolans valbara utbud i ett [valbart block](./valbara-block.md) och skapa grupper före bemanningen. En valrad som ännu saknar grupper har knappen **Öppna Valbara block**. Bemanna sedan gruppraderna.
 
+När du öppnar en valrad från **Matris**, **Fördela** eller ett publiceringshinder följer skola, läsår, timplansrad och klass med. Finns klassen i ett enda block öppnas det. Om ett nytt block behövs är bara den valda klassen förkryssad. Kontrollera vilka fler klasser som ska ingå innan du sparar. Har en undervisningsgrupp fått ändrat underlag kan du öppna den med **Granska** följt av gruppens namn.
+
+Välj **Tillbaka till tjänstefördelningen** när du är klar. Vyn behåller termin och filter och hämtar aktuella uppgifter. Om raden fortfarande väntar på gruppindelning behöver du skapa grupperna. Ett sparat block räcker inte för att fördela tiden.
+
 ## Vem gör vad?
 
 | Funktion | Kan |

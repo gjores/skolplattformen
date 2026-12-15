@@ -30,3 +30,21 @@ test('IT-konflikt kräver omläsning före ny ändring',async({page})=>{
   await page.getByRole('button',{name:'Hämta aktuellt läge'}).click();
   await expect(page.getByRole('button',{name:'Aktivera anslutningen'})).toBeEnabled();
 });
+
+test('uppdragsfel leder direkt till slutdatum och sparar inget', async ({ page }) => {
+  let writes = 0;
+  await page.route('**/api/kund/mandat', async route => {
+    if (route.request().method() !== 'GET') writes++;
+    await route.fulfill({ json: { mandates: [] } });
+  });
+  await page.route('**/api/kund/mandat/urval', route => route.fulfill({ json: {
+    functions: ['larare'], recipients: [{ membershipId: id, displayName: 'Provperson' }], schools: [school],
+    groups: [], pupils: [], cases: [], validFrom: '2026-09-01', validTo: '2026-12-31',
+  } }));
+  await page.goto('/e2e/fixtures/mandate-preview.html');
+  await page.getByRole('button', { name: 'Tilldela uppdrag', exact: true }).click();
+  await page.getByRole('button', { name: 'Tilldela uppdraget' }).click();
+  await page.getByRole('button', { name: 'Rätta slutdatum' }).click();
+  await expect(page.locator('#grant-valid-to')).toBeFocused();
+  expect(writes).toBe(0);
+});

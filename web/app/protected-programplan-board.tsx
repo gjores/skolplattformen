@@ -303,6 +303,17 @@ export function PlanGrid({ yearView, canChangeYear, choiceBlocks, focusIssue, pr
         <Button variant="outline" aria-pressed={onlyOpen} onClick={() => setOnlyOpen(!onlyOpen)}>{onlyOpen ? 'Visa alla rader' : 'Visa bara ofördelade'}</Button>
       </div>}
     </div>
+    {editable && openRows.length > 0 && <details className="rounded-lg border border-border p-3">
+      <summary className="cursor-pointer font-medium">Visa nivåer som saknar poäng ({openRows.length})</summary>
+      <ul className="divide-y divide-border">{openRows.map(row => <li key={row.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span>{row.name} {row.levelName} · {fmt(row.points - sum(values.get(row.key) ?? blank()))} poäng kvar</span>
+        <Button type="button" variant="outline" disabled={locked} onClick={() => {
+          const tr = gridRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(row.key)}"]`);
+          const cell = Array.from(tr?.querySelectorAll<HTMLInputElement>('input[data-term]') ?? []).find(input => input.getClientRects().length);
+          cell?.scrollIntoView({ block: 'center' }); cell?.focus({ preventScroll: true });
+        }}>Fördela poäng för {row.name} {row.levelName}</Button>
+      </li>)}</ul>
+    </details>}
     {children}
     {projection && <p className="ppb-year-context">{projection.relativeYear === null
       ? `Årsdelen för ${planningYearLabel(projection.schoolYear)} är okänd eller ligger utanför kullens tre år.`

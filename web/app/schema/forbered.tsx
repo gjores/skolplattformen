@@ -70,8 +70,8 @@ export function ForberedOmradesval({ grupp, onGrupp }: { grupp: ForberedGrupp; o
   </nav>;
 }
 
-export function ForberedOversikt({ kalla, kontroll, primar, alternativ, uppgifter, pupilActions, genvagar, onOppna }: {
-  kalla: string; kontroll: string; primar: ReactNode; alternativ: ReactNode;
+export function ForberedOversikt({ disabled, kalla, kontroll, primar, alternativ, uppgifter, pupilActions, genvagar, onOppna }: {
+  disabled: boolean; kalla: string; kontroll: string; primar: ReactNode; alternativ: ReactNode;
   pupilActions: { count: number; content: ReactNode };
   uppgifter: readonly ForberedAtgard[]; genvagar: Genvagsval; onOppna: (mal: ForberedMal) => void;
 }) {
@@ -96,7 +96,7 @@ export function ForberedOversikt({ kalla, kontroll, primar, alternativ, uppgifte
           <p className="text-sm text-muted-foreground">{kalla}</p>
           <output className="block text-sm font-medium">{kontroll}</output>
         </div>
-        <div className="flex flex-wrap items-start gap-2">{primar}{alternativ}</div>
+        <div className="flex flex-wrap items-start gap-2"><fieldset className="contents" disabled={disabled}>{primar}{alternativ}</fieldset></div>
       </div>
       {(antal > 0 || !!pupilActions.content) && <div className="border-t border-border px-4 py-3 lg:px-5">
         {antal > 0 && <div className="flex items-center gap-2">
@@ -104,14 +104,17 @@ export function ForberedOversikt({ kalla, kontroll, primar, alternativ, uppgifte
           <span className="status-badge warning">{antal}</span>
         </div>}
         {pupilActions.content}
+        <fieldset className="contents" disabled={disabled}>
         {uppgifter.length > 0 && visaUppgifter(uppgifter.slice(0, 3))}
         {uppgifter.length > 3 && <details className="pt-1 text-sm">
           <summary className="w-fit cursor-pointer rounded-sm py-2 font-medium text-primary">Visa ytterligare {uppgifter.length - 3}</summary>
           {visaUppgifter(uppgifter.slice(3))}
         </details>}
+        </fieldset>
       </div>}
     </section>
 
+    <fieldset className="contents" disabled={disabled}>
     <details className="min-w-0 rounded-lg border border-border bg-card">
       <summary className="cursor-pointer rounded-lg px-4 py-2.5 font-semibold lg:px-5">Gå direkt till</summary>
       <div className="grid gap-3 border-t border-border p-4 md:grid-cols-3 lg:px-5">
@@ -134,6 +137,7 @@ export function ForberedOversikt({ kalla, kontroll, primar, alternativ, uppgifte
         })}
       </div>
     </details>
+    </fieldset>
   </div>;
 }
 

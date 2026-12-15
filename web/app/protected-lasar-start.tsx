@@ -47,7 +47,7 @@ export type StartVariant = { heading: string; body: string; buttons: StartButton
 
 /**
  * Tomlägets sex varianter (avsnitt 10). Knappar bara för källor i `canCreate`;
- * i arbetssättet ram utan utgiven ram visas inga knappar alls (D-14).
+ * i arbetssättet ram utan utgiven ram visas inga knappar för att skapa en kalender (D-14).
  */
 export function startVariant(read: LasarReadReply, actorRole: LasarActorRole | null, schoolName: string): StartVariant {
   const year = yearLabel(read.schoolYear);
@@ -88,12 +88,13 @@ export function startVariant(read: LasarReadReply, actorRole: LasarActorRole | n
 }
 
 /** Tomläget `admin-empty` med startvalen. Högst en primärknapp. */
-export function ProtectedLasarStart({ read, actorRole, schoolName, busy, onCreate }: {
+export function ProtectedLasarStart({ read, actorRole, schoolName, busy, onCreate, onCheck }: {
   read: LasarReadReply;
   actorRole: LasarActorRole | null;
   schoolName: string;
   busy: boolean;
   onCreate: (source: LasarCreateSource) => void;
+  onCheck: () => void;
 }) {
   const variant = startVariant(read, actorRole, schoolName);
   return (
@@ -101,6 +102,9 @@ export function ProtectedLasarStart({ read, actorRole, schoolName, busy, onCreat
       <CalendarCheck size={28} aria-hidden="true" />
       <h2>{variant.heading}</h2>
       <p>{variant.body}</p>
+      {read.target.kind === 'school' && read.mode === 'ram' && !read.frame?.latest &&
+        (actorRole === 'rektor' || actorRole === 'skoladministrator') &&
+        <Button type="button" variant="outline" disabled={busy} onClick={onCheck}>Hämta aktuell status</Button>}
       {variant.buttons.length > 0 && (
         <div className="ly-start-actions">
           {variant.buttons.map((b) => (

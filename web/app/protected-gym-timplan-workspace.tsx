@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Clock3, FileText, RefreshCw } from 'lucide-react';
+import { PlanningAction } from './planning-action';
 import PlanDecisionPanel from './plan-decision-panel';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -28,13 +29,14 @@ import { usePlanningContext, type PlanningMatrixYear } from './planning-context'
 import { projectGymTimplanYear } from '@/lib/planning-year-model.ts';
 import type { PlanningRow, PlanningSourceReference } from '@/lib/planning-year-contract.ts';
 
-type Props = { onValplaner?:(target:{unitId:string;schoolYear:number;valplanId:string|null;row:{timplanId:string;rowKey:string;year:number}|null})=>void; process?: 'timetable' | 'apl'; onApl?: (target: GymTimplanLocation) => void; onTimplan?: (target: GymTimplanLocation) => void; identityKey?: string | null; context: ActiveContext; epoch: number; initialTarget: GymTimplanLocation | null;
+type Props = { initialEducation?: { offeringId: string; unitId: string }; onValplaner?:(target:{unitId:string;schoolYear:number;valplanId:string|null;row:{timplanId:string;rowKey:string;year:number}|null})=>void; process?: 'timetable' | 'apl'; onApl?: (target: GymTimplanLocation) => void; onTimplan?: (target: GymTimplanLocation) => void; identityKey?: string | null; context: ActiveContext; epoch: number; initialTarget: GymTimplanLocation | null;
   onSessionLost: () => void; onOpened: (target: GymTimplanLocation | null, sourcePlanId?: string) => void;
   onProgramplan: (target: ProgramplanLocation) => void; onProgramplanList?: () => void };
 const aborted = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 const message = (caught: unknown, fallback: string) => caught instanceof ApiError ? caught.message : fallback;
 
-export default function ProtectedGymTimplanWorkspace({ process = 'timetable', onValplaner, onApl, onTimplan, identityKey = null, context, epoch, initialTarget, onSessionLost, onOpened, onProgramplan, onProgramplanList }: Props) {
+export default function ProtectedGymTimplanWorkspace({ initialEducation, process = 'timetable', onValplaner, onApl, onTimplan, identityKey = null, context, epoch, initialTarget, onSessionLost, onOpened, onProgramplan, onProgramplanList }: Props) {
+  const [openProgram, setOpenProgram] = useState(false);
   const requestDiscard = useRequestDiscard();
   const { setup: planningSetup, selection: planningSelection, matrixYear, requestMatrixYear } = usePlanningContext();
   const planningUnit = planningSelection?.unitId ?? null;
@@ -122,19 +124,7 @@ export default function ProtectedGymTimplanWorkspace({ process = 'timetable', on
     } catch (caught) { if (current(r.token) && !aborted(caught) && !securityFailure(caught)) setError(message(caught, 'Programplanens underlag kunde inte hämtas. Försök igen.')); }
     finally { if (current(r.token)) setBusy(false); }
   }, [allowNavigation, begin, context.customerId, current, planningUnit, planningSetup, securityFailure]);
-  useEffect(() => { active.current = true; return () => { active.current = false; invalidate(); }; }, [invalidate]);
-  useEffect(() => {
-    if (initialOpened.current) return;
-    initialOpened.current = true;
-    queueMicrotask(() => {
-      if (!active.current) return;
-      if (initialTarget?.kind === 'source') void loadUnderlag(initialTarget.id, initialTarget);
-      else if (initialTarget?.kind === 'plan') void openPlan(initialTarget.id, initialTarget);
-      else loadList();
-    });
-  }, [initialTarget, loadList, loadUnderlag, openPlan]);
-
-  async function loadMissingEducation(offeringId: string, unitId: string, versionPage = 1) {
+  const loadMissingEducation = useCallback(async (offeringId: string, unitId: string, versionPage = 1) => {
     if (!allowNavigation()) return;
     const r = begin(); setBusy(true); setError(null); setUnderlag(null); setPlan(null); setMissing(null);
     try {
@@ -145,7 +135,20 @@ export default function ProtectedGymTimplanWorkspace({ process = 'timetable', on
       if (current(r.token)) { selectedUnitRef.current = unitId; setSelectedUnit(unitId); setMissing({ workspace, unitId }); }
     } catch (caught) { if (current(r.token) && !aborted(caught) && !securityFailure(caught)) setError(message(caught, 'Programplanens versioner kunde inte läsas. Läs om årslistan.')); }
     finally { if (current(r.token)) setBusy(false); }
-  }
+  }, [allowNavigation, begin, context.customerId, current, planningSetup, securityFailure]);
+  useEffect(() => { active.current = true; return () => { active.current = false; invalidate(); }; }, [invalidate]);
+  useEffect(() => {
+    if (initialOpened.current) return;
+    initialOpened.current = true;
+    queueMicrotask(() => {
+      if (!active.current) return;
+      if (initialTarget?.kind === 'source') void loadUnderlag(initialTarget.id, initialTarget);
+      else if (initialTarget?.kind === 'plan') void openPlan(initialTarget.id, initialTarget);
+      else if (initialEducation) void loadMissingEducation(initialEducation.offeringId, initialEducation.unitId);
+      else loadList();
+    });
+  }, [initialTarget, initialEducation, loadList, loadUnderlag, openPlan, loadMissingEducation]);
+
   async function chooseAnnualRow(row: PlanningRow) {
     if (!allowNavigation() || busy || dirty && !(await requestDiscard())) return;
     if (!planningSetup || row.customerId !== context.customerId || row.schoolform !== 'gymnasium'
@@ -230,8 +233,13 @@ export default function ProtectedGymTimplanWorkspace({ process = 'timetable', on
     <Dialog open={aplPickerOpen} onOpenChange={setAplPickerOpen}><DialogContent className="gt-plan-picker"><DialogTitle>Välj timplan för APL</DialogTitle><DialogDescription>Listan visar skolans timplaner. APL gäller yrkesprogram; timplanen behöver vara godkänd innan perioderna kan ändras.</DialogDescription><ProtectedPlanList disabled={busy} unavailableReason={aplChoice} onSecurityFailure={securityFailure} onOpen={chooseAnnualRow}/></DialogContent></Dialog>
     {missing && <section aria-label="Välj programplanens underlag">
       <Button variant="ghost" disabled={busy} onClick={() => leave(loadList)}><ArrowLeft size={16}/>Alla gymnasietimplaner</Button>
-      <h2>{missing.workspace.education.name}</h2><p>Här finns ingen timplan ännu. Välj den sparade programplan som skolans timplan ska bygga på.</p>
-      {missing.workspace.versionCount === 0 && <p>Utbildningen saknar programplan. Gå till Programplaner och skapa och spara en programram för denna utbildning först.</p>}
+      <h2>{missing.workspace.education.name}</h2><p>Välj den programplan som skolans timplan ska bygga på. Kontrollera befintliga versioner innan du går vidare.</p>
+      {missing.workspace.versionCount === 0 && <div className="space-y-2">
+        <p>Utbildningen saknar programplan. En programram behöver sparas innan du kan skapa timplanen.</p>
+        <Button type="button" disabled={busy || navigationBlocked} onClick={() => setOpenProgram(true)}>Öppna programram för {missing.workspace.education.name}</Button>
+        {openProgram && planningSelection && <PlanningAction program unitId={missing.unitId} offeringId={missing.workspace.education.id} schoolYear={planningSelection.schoolYear}
+          backLabel="Tillbaka till timplanen" onClose={() => { setOpenProgram(false); void loadMissingEducation(missing.workspace.education.id, missing.unitId); }}/>}
+      </div>}
       <div className="gt-toolbar">{missing.workspace.versions.map(v => <Button key={v.id} variant="outline" disabled={busy} aria-label={`Välj programunderlag, version ${v.version}, ${missing.workspace.education.name}`}
         onClick={() => void loadUnderlag(v.id, { kind: 'source', id: v.id, offeringId: missing.workspace.education.id, version: v.version, unitId: missing.unitId })}>Programplan version {v.version} · {statusLabel[v.status]}</Button>)}</div>
       {missing.workspace.versionCount > 50 && <div className="gt-toolbar"><Button variant="outline" disabled={busy || missing.workspace.versionPage === 1} onClick={() => void loadMissingEducation(missing.workspace.education.id, missing.unitId, missing.workspace.versionPage - 1)}>Föregående versioner</Button>

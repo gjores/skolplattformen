@@ -369,3 +369,14 @@ function parseGymTimplan(...args: Parameters<typeof parseAnyGymTimplan>) {
   if (isGymTimplanV2(plan)) throw new Error("Expected a legacy fixture");
   return plan;
 }
+
+test('brist i arbetsmoment öppnar rätt period och ämnesrad utan att spara', async ({ page }) => {
+  const plan = planned();
+  plan.periods[0].contents[0].description = '';
+  await mock(page, { plan });
+  await open(page);
+  await editor(page).getByText(/Inför rektors bekräftelse/u).first().click();
+  await editor(page).getByRole('button', { name: 'Komplettera period 1' }).first().click();
+  await expect(editor(page).getByLabel('Arbetsmoment').first()).toBeFocused();
+  await expect(editor(page).getByLabel('Periodens namn')).toHaveValue('APL på fritidshem');
+});

@@ -34,7 +34,7 @@ export default function TjanstPublishPanel({ data, currentPublication, phone, bu
       : <p>{draft ? data.versions.some(v => v.status === 'published') ? 'Ändringarna är ännu inte publicerade. Lärarna ser den senaste publiceringen tills du publicerar på nytt.' : 'Planeringen pågår. Lärarna ser den när rektor har fastställt och publicerat.' : 'Du kan fortsätta planera i samma arbetsyta. Nästa ändring sparas utan att ändra det lärarna redan ser.'}</p>}
     {blockers > 0 && <div className="validation-warning tjanst-blockers"><p><TriangleAlert size={16} aria-hidden="true"/>{blockers} {blockers === 1 ? 'punkt behöver' : 'punkter behöver'} åtgärdas innan du kan fastställa.</p>
       <p>Listan visar publiceringshinder. Vanliga planeringsavvikelser visas i fördelningen.</p>
-      <ul>{data.blockers.map((b, index) => { const action = blockerActions(data, b.code); return <li key={`${b.code}:${index}`}>
+      <ul>{data.blockers.map((b, index) => { const action = blockerActions(data, b.code); return <li key={`${b.code}:${index}`} data-tjanst-blocker={b.code} tabIndex={-1}>
         <p>{b.message}</p><p className="tjanst-blocker-guidance">{action.guidance}</p>
         {onBlockerAction && <div className="mandate-actions">{action.targets.map((target, i) => <Button key={i} type="button" variant="outline" disabled={navigationBusy} onClick={event => onBlockerAction(target, event.currentTarget)}>{phone ? 'Visa' : 'Öppna'} {target.label}</Button>)}</div>}
       </li>; })}</ul></div>}

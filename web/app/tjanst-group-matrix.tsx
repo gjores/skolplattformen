@@ -33,9 +33,9 @@ type Undo = { revision: number; versionId: string; row: TjanstRow; previous: Tja
 type Props = { data: TjanstPlanRead; teachers: TjanstTeacher[]; filter: TjanstFilter; term: TjanstTermView; editable: boolean; phone: boolean;
   advanced?: boolean; matrixBody?: HTMLTableSectionElement | null; inMatrix?: boolean; visible?: boolean; loadPreview: (request: TjanstYearRequest) => Promise<TjanstYearReply | TjanstFailure>;
   onSave: (change: TjanstPreparedChange, accepted?: (data: TjanstPlanRead) => void) => Promise<TjanstOutcome>;
-  onFeedback?: (sourceKey: string, text: string) => void; onOpenCourse?: (code: string) => void; onBusy: (value: boolean) => void; onOpenBlocks?: () => void };
+  onFeedback?: (sourceKey: string, text: string) => void; onOpenCourse?: (code: string) => void; onBusy: (value: boolean) => void; onOpenBlocks?: () => void; onReviewGroup?: (sourceKey: string) => void };
 
-export default function TjanstGroupMatrix({ data, teachers, filter, term, editable, phone, advanced = false, matrixBody = null, inMatrix = false, visible = true, loadPreview, onSave, onBusy, onFeedback, onOpenCourse, onOpenBlocks }: Props) {
+export default function TjanstGroupMatrix({ data, teachers, filter, term, editable, phone, advanced = false, matrixBody = null, inMatrix = false, visible = true, loadPreview, onSave, onBusy, onFeedback, onOpenCourse, onOpenBlocks, onReviewGroup }: Props) {
   const requestDiscard = useRequestDiscard(), requestConfirm = useRequestConfirm();
   const [supportRetry, setSupportRetry] = useState(0), [supportError, setSupportError] = useState<TjanstFailure | null>(null);
   const [busy, setBusy] = useState(false), [editor, setEditor] = useState<Editor | null>(null), [actions, setActions] = useState<Target | null>(null);
@@ -174,7 +174,8 @@ export default function TjanstGroupMatrix({ data, teachers, filter, term, editab
   const bodyRows = <>{inMatrix && entries.length > 0 && <tr className="tjanst-class-summary"><th colSpan={5 + teachers.length} scope="rowgroup">Undervisningsgrupper {onOpenBlocks && <Button variant="ghost" onClick={onOpenBlocks}>Hantera grupper</Button>}</th></tr>}
     {entries.map(({ group, rows, cov }, rowIndex) => <tr data-group-row={rowIndex} key={group.groupId}><th scope="row" className="tjanst-first"><strong>{group.name}</strong><small>{onOpenCourse && (group.levelCode ?? group.subjectCode) ? <button type="button" className="tjanst-course tjanst-linklike" onClick={() => onOpenCourse((group.levelCode ?? group.subjectCode)!)}>{group.label}</button> : group.label} · {groupClassNames(data, group)}</small>
         {group.svenska?.forecast != null && <small>Prognos · {group.svenska.forecast} elever</small>}
-        {group.stale && <p>Underlaget behöver stämmas av.</p>}{rows.filter(row => row.personId !== null).length > 1 && <Button variant="ghost" disabled={!editable || busy} onClick={event => { origin.current = event.currentTarget; setSharing(group.sourceKey); }}>Delning och betyg</Button>}
+        {group.stale && <p>Underlaget behöver stämmas av. {onReviewGroup && group.sourceKind === 'study_group' &&
+          <Button type="button" variant="outline" disabled={busy} data-focus-key={`tjanst-group-${group.sourceKey}`} onClick={() => onReviewGroup(group.sourceKey)}>Granska {group.name}</Button>}</p>}{rows.filter(row => row.personId !== null).length > 1 && <Button variant="ghost" disabled={!editable || busy} onClick={event => { origin.current = event.currentTarget; setSharing(group.sourceKey); }}>Delning och betyg</Button>}
         <div className="tjanst-row-feedback"><output>{shownFeedback?.sourceKey === group.sourceKey ? shownFeedback.text : ''}</output>{undoCurrent && undo?.row.sourceKey === group.sourceKey && <Button variant="ghost" disabled={!editable || busy} onClick={() => void undoLast()}>Ångra</Button>}</div>
       </th><td className="tjanst-num">{known(group) ? formatTime(total(known(group)!, term)) : 'Okänt'}</td><td className="tjanst-num">{formatTime(total(cov.covered, term))}</td><td className="tjanst-num">{known(group) ? formatTime(total(cov.covered, term) - total(known(group)!, term)) : 'Okänt'}</td>
       {[...teachers.map(teacher => teacher.personId), null].map((personId, columnIndex) => { const matching = rows.filter(row => row.personId === personId), minutes = matching.reduce((sum, row) => sum + total(rowTime(row, data.joints), term), 0);

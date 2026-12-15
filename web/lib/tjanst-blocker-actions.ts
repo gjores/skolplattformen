@@ -8,8 +8,8 @@ export type BlockerTarget =
   | { kind: 'allocation'; label: string }
   | { kind: 'teachers'; label: string }
   | { kind: 'review'; label: string }
-  | { kind: 'elective_blocks'; label: string }
-  | { kind: 'study_groups'; label: string };
+  | { kind: 'elective_blocks'; label: string; sourceKey?: string }
+  | { kind: 'study_groups'; label: string; sourceKey?: string };
 export type BlockerActions = { targets: BlockerTarget[]; guidance: string };
 
 const review = (): BlockerTarget => ({ kind: 'review', label: 'Samlad granskning' });
@@ -17,13 +17,54 @@ const fallback = 'Meddelandet pekar inte ut en viss rad. Hämta aktuellt läge o
 const targetKey = (target: BlockerTarget): string => target.kind === 'row' ? `row:${target.rowId}`
   : target.kind === 'sharing' ? `sharing:${target.sourceKey}` : target.kind === 'joint' ? `joint:${target.jointId}` : target.kind;
 
+export type TjanstAtgard = { sourceKey: string; label: string } & (
+  | { kind: 'elective_blocks'; row: { timplanId: string; rowKey: string; classId: string; year: number } }
+  | { kind: 'study_groups'; groupId: string });
+
+/** Bara mål som går att känna igen i respektive skolas ordinarie läsning.
+ * Ett äldre teaching_group-id är inte ett study_group-id. */
+export function organizationTasks(data: TjanstPlanRead): TjanstAtgard[] {
+  const result: TjanstAtgard[] = [];
+  for (const cls of data.classes) {
+    const link = cls.link;
+    if (link?.schoolform !== 'gymnasium' || !/^ar[1-3]$/.test(link.column)) continue;
+    for (const need of cls.needs) if (need.organizationPending) {
+      result.push({ kind: 'elective_blocks', sourceKey: need.sourceKey, label: `${need.label} för ${cls.name}`,
+        row: { timplanId: link.timplanId, rowKey: need.rowKey, classId: cls.classId, year: Number(link.column.slice(2)) } });
+    }
+  }
+  for (const group of data.groups ?? []) if (group.stale && group.sourceKind === 'study_group') {
+    result.push({ kind: 'study_groups', sourceKey: group.sourceKey, label: group.name, groupId: group.groupId });
+  }
+  return result;
+}
+
+export function organizationCheck(data: TjanstPlanRead, task: TjanstAtgard): string {
+  if (task.kind === 'study_groups') {
+    const group = data.groups?.find(g => g.sourceKind === 'study_group' && g.groupId === task.groupId && g.sourceKey === task.sourceKey);
+    if (!group) return 'Gruppen finns inte längre i underlaget. Granska den aktuella fördelningen.';
+    return group.stale ? 'Underlaget behöver fortfarande stämmas av.' : 'Gruppens underlag är aktuellt.';
+  }
+  const cls = data.classes.find(c => c.classId === task.row.classId);
+  if (!cls?.link || cls.link.timplanId !== task.row.timplanId || cls.link.column !== `ar${task.row.year}`)
+    return 'Klassens timplanskoppling har ändrats. Granska det nya underlaget.';
+  if (cls.needs.some(n => n.sourceKey === task.sourceKey && n.organizationPending)) return 'Skapa undervisningsgrupper innan du fördelar tiden.';
+  return 'Raden väntar inte längre på gruppindelning. Kontrollera gruppernas tid och lärare.';
+}
+
 /** Navigation for a server-reported blocker, never an alternative publish validator.
  * Labels are display text. Identity always comes from rowId/sourceKey/jointId.
  * Membership and sharing predicates follow 20261028100000_tjanst_need_sharing.sql.
  */
 export function blockerActions(data: TjanstPlanRead, code: string): BlockerActions {
   if (!data.blockers.some(blocker => blocker.code === code)) return { targets: [], guidance: '' };
-  if (code === 'organization_pending' || code === 'group_sources_changed') return code === 'organization_pending' ? { targets: [{ kind: 'elective_blocks', label: 'Valbara block' }], guidance: 'Skapa undervisningsgrupper för blocket, från elevvalet eller under Undervisningsgrupper.' } : { targets: [{ kind: 'study_groups', label: 'Undervisningsgrupper' }], guidance: 'Granska grupperna och spara dem på nytt.' };
+  if (code === 'organization_pending' || code === 'group_sources_changed') {
+    const blocks = code === 'organization_pending', kind = blocks ? 'elective_blocks' : 'study_groups';
+    const targets: BlockerTarget[] = organizationTasks(data).filter(t => t.kind === kind)
+      .map(t => ({ kind, sourceKey: t.sourceKey, label: t.label }));
+    if (!targets.length) targets.push({ kind, label: blocks ? 'Valbara block' : 'Undervisningsgrupper' });
+    return { targets, guidance: blocks ? 'Skapa undervisningsgrupper för blocket, från elevvalet eller under Undervisningsgrupper.' : 'Granska grupperna och spara dem på nytt.' };
+  }
   const needs = new Map(data.classes.flatMap(cls => cls.needs.map(need => [need.sourceKey, { cls, need }] as const)));
   const rowsBySource = new Map<string, TjanstRow[]>(), rowsByJoint = new Map<string, TjanstRow[]>();
   for (const row of data.rows) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockerActions } from './tjanst-blocker-actions.ts';
+import { blockerActions, organizationCheck, organizationTasks } from './tjanst-blocker-actions.ts';
 
 const id = n => `51a10000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const source = (c = 1, code = 'SVE') => `class_timplan:${id(c)}:2026:${code}`;
@@ -89,4 +89,33 @@ test('flera rapporterade hinder hanteras separat och funktionen ändrar inte ind
   const stale = blockerActions(p, 'stale_rows'), people = blockerActions(p, 'person_not_at_school');
   assert.deepEqual(keys(stale), [id(101)]); assert.deepEqual(keys(people), ['teachers']); assert.deepEqual(p, before);
   stale.targets[0].label = 'Ändrad lokal etikett'; assert.deepEqual(p, before);
+});
+
+test('underlagets klass, rad och år följer med även när två klasser har samma kursnamn', () => {
+  const classes = [1, 2].map(n => { const c = cls(n, `SA27${n}`); return { ...c, link: { schoolform: 'gymnasium', column: 'ar2', timplanId: id(90) },
+    needs: [{ ...c.needs[0], organizationPending: true }] }; });
+  const result = plan('organization_pending', { classes });
+  const task = organizationTasks(result)[1];
+  assert.deepEqual(task.row, { timplanId: id(90), classId: id(2), rowKey: 'SVE', year: 2 });
+  assert.deepEqual(blockerActions(result, 'organization_pending').targets.map(t => t.sourceKey), [source(1), source(2)]);
+  assert.match(organizationCheck(result, task), /Skapa undervisningsgrupper/);
+  classes[1].needs = [];
+  assert.match(organizationCheck(result, task), /väntar inte längre/);
+  classes[1].link.column = 'ar3';
+  assert.match(organizationCheck(result, task), /timplanskoppling har ändrats/);
+  classes[0].link.column = 'vecka';
+  assert.deepEqual(organizationTasks(result), []);
+});
+
+test('bara rätt grupp öppnas och ett borttaget underlag kvitteras inte som aktuellt', () => {
+  const group = { sourceKind: 'study_group', groupId: id(7), sourceKey: 'G7', name: 'Svenska', stale: true };
+  const data = plan('group_sources_changed', { groups: [group, { ...group, sourceKind: 'teaching_group', groupId: id(8), sourceKey: 'G8' }] });
+  assert.deepEqual(blockerActions(data, 'group_sources_changed').targets, [{ kind: 'study_groups', sourceKey: 'G7', label: 'Svenska' }]);
+  const [task] = organizationTasks(data);
+  assert.equal(task.groupId, id(7));
+  assert.match(organizationCheck(data, task), /fortfarande/);
+  group.stale = false;
+  assert.match(organizationCheck(data, task), /är aktuellt/);
+  data.groups.shift();
+  assert.match(organizationCheck(data, task), /inte längre/);
 });

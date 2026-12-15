@@ -22,7 +22,7 @@ async function openPage(page:Page,query:string,ready:string){
 const variants:{name:string;query:string;heading:string;body:string;buttons:string[]}[]=[
  {name:'rektor, eget förslag',query:'?tom=1',heading:'Inget läsår ännu',body:'Skapa ett förslag utifrån helgdagarna och vanliga lov, eller utgå från förra läsåret.',buttons:['Skapa förslag','Kopiera förra läsåret']},
  {name:'rektor, ram utgiven',query:'?tom=1&arbetssatt=ram',heading:'Inget läsår ännu',body:'Utgå från huvudmannens ram och justera för skolan, eller kopiera förra läsåret. Skillnader mot ramen visas i kalendern.',buttons:['Utgå från huvudmannens ram','Kopiera förra läsåret']},
- {name:'rektor, ram saknas (D-14)',query:'?tom=1&arbetssatt=ram&ram=saknas',heading:'Ramen saknas',body:'Huvudmannen har inte gett ut ramen för 2026/27. Du kan börja när ramen finns.',buttons:[]},
+ {name:'rektor, ram saknas (D-14)',query:'?tom=1&arbetssatt=ram&ram=saknas',heading:'Ramen saknas',body:'Huvudmannen har inte gett ut ramen för 2026/27. Du kan börja när ramen finns.',buttons:['Hämta aktuell status']},
  {name:'huvudman, ingen ram',query:'?tom=1&arbetssatt=ram&mal=ram&roll=huvudman',heading:'Ingen ram för 2026/27',body:'Lägg terminer och gemensamma lov- och studiedagar för alla skolor.',buttons:['Skapa ram','Kopiera förra årets ram']},
  {name:'huvudman, skola utan kalender',query:'?tom=1&roll=huvudman',heading:'Rektorn har inte påbörjat läsåret',body:'Kalendern visas här när rektorn har skapat ett förslag.',buttons:[]},
  {name:'läsläge',query:'?tom=1&roll=admin',heading:'Inget läsår ännu',body:'Ingen kalender är skapad för Syntetiska grundskolan 2026/27.',buttons:[]},
@@ -43,6 +43,14 @@ for(const v of variants){
   expect(errors).toEqual([]);
  });
 }
+
+test('tomläge: rektor kan kontrollera en ny ram utan att skapa skolans kalender',async({page})=>{
+ const errors=await openPage(page,'?tom=1&arbetssatt=ram&ram=saknas&nyram=1','.ly-start');
+ await page.getByRole('button',{name:'Hämta aktuell status'}).click();
+ await expect(page.getByRole('button',{name:'Utgå från huvudmannens ram'})).toBeVisible();
+ expect(await commands(page)).toEqual([]);
+ expect(errors).toEqual([]);
+});
 
 test('tomläge: Kopiera förra läsåret är inaktiv utan föregående kalender och har hjälptext',async({page})=>{
  const errors=await openPage(page,'?tom=1&forra=0','.ly-start');

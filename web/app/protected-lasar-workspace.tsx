@@ -726,7 +726,7 @@ function LasarCalendarWorkspace({ unitId, schoolName, schoolYear, schoolTypes, o
             </div>
           ) : !sy || !summary ? (
             read ? (
-              <ProtectedLasarStart read={read} actorRole={actorRole} schoolName={schoolName} busy={busy} onCreate={(source) => void create(source)} />
+              <ProtectedLasarStart read={read} actorRole={actorRole} schoolName={schoolName} busy={busy} onCreate={(source) => void create(source)} onCheck={() => { setPhase('loading'); void load(); }} />
             ) : (
               <div className="admin-empty">
                 <CalendarCheck size={28} />

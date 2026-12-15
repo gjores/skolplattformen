@@ -92,3 +92,12 @@ test('två barn kräver uttryckligt urval och stängd valomgång tillåter inte 
   await expect(page.getByRole('button', { name: 'Bekräfta valet', exact: true })).toBeDisabled();
   expect(m.writes).toHaveLength(0);
 });
+
+test('utan koppling kan eleven visa sin kontoreferens utan att skicka den', async ({ page }) => {
+  const index = selfIndex(false);
+  await page.route('**/api/valbara-block/egen/urval', route => route.fulfill({ json: { ...index, participants: [] }, headers: { 'X-Context-Epoch': '7' } }));
+  await page.goto(URL);
+  await page.getByRole('button', { name: 'Visa min kontoreferens för skolan' }).click();
+  await expect(page.getByLabel('Din kontoreferens')).toBeFocused();
+  await expect(page.getByLabel('Din kontoreferens')).toHaveValue(index.identityReference);
+});

@@ -97,3 +97,7 @@ Om APL-plats saknas får skolan inte fritt ersätta APL med skolförlagd tid. Hu
 Appens automatiska kontroll kräver en stödd programkälla och elevkull. För nya nationella treåriga yrkeskullar med start från den 2 juli 2028 krävs även den sparade [kontrollen av examensformen i programplanen](./programplaner.md#examensform-för-elevkullen). Den följer med timplanens underlag. Skolans dokumenterade kontroll är inte en automatiskt verifierad uppgift om publicerade yrkesprov.
 
 Yrkesprov eller gymnasiearbete ersätter inte APL-kraven. Planera fortfarande årsram, perioder och lärande enligt arbetsgången ovan. Appen registrerar inte provdeltagande, betyg eller examen. Äldre elevers individuella omtag och övergångar till nya regler bedöms inte automatiskt. En felaktig utbildningsform eller ett ändrat datum ska inte användas för att kringgå saknat underlag.
+
+## Gå till rätt period från en kontroll
+
+Öppna **Inför rektors bekräftelse**. Välj **Komplettera period** vid uppgiften för att öppna perioden. Om arbetsmoment saknas öppnas ämnets fält. För datum och omfattning öppnas periodens datumdel. Välj **Visa årsram för APL** när kontrollen gäller årsramen. Granska och spara dina ändringar innan du bekräftar förläggningen.
