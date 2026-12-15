@@ -364,11 +364,14 @@ export function parseNationellaProvUnderlag(raw: unknown, schoolYear?: number): 
     skoldagar: r.skoldagar?.map(value => date(value, '2000-01-01', '2101-12-31')) ?? null };
 }
 
-export function nationellaProvBokningsfel(b: NationellProvbokning, underlag: NationellaProvUnderlag): string | null {
+export function nationellaProvBrist(b: NationellProvbokning, underlag: NationellaProvUnderlag): { text: string; resurs?: 'sal' | 'provvakt' } | null {
   const target = underlag.deltagare.find(d => d.ref === b.mal.ref && d.slag === b.mal.slag);
-  if (!target?.undervisningar.some(u => u.ref === b.undervisning)) return 'Välj en aktuell undervisning för deltagarna.';
-  if (underlag.skoldagar && !underlag.skoldagar.includes(b.datum)) return 'Datumet är ingen skoldag i läsårskalendern.';
-  if (b.salId !== null && !underlag.salar.some(s => s.id === b.salId)) return 'Välj en sal från skolans salregister.';
-  if (b.vakter.some(ref => !underlag.vakter.some(v => v.ref === ref))) return 'Välj provvakter med uppdrag på skolan.';
+  if (!target?.undervisningar.some(u => u.ref === b.undervisning)) return { text: 'Välj en aktuell undervisning för deltagarna.' };
+  if (underlag.skoldagar && !underlag.skoldagar.includes(b.datum)) return { text: 'Datumet är ingen skoldag i läsårskalendern.' };
+  if (b.salId !== null && !underlag.salar.some(s => s.id === b.salId)) return { resurs: 'sal', text: 'Välj en sal från skolans salregister.' };
+  if (b.vakter.some(ref => !underlag.vakter.some(v => v.ref === ref))) return { resurs: 'provvakt', text: 'Välj provvakter med uppdrag på skolan.' };
   return null;
+}
+export function nationellaProvBokningsfel(b: NationellProvbokning, underlag: NationellaProvUnderlag): string | null {
+  return nationellaProvBrist(b, underlag)?.text ?? null;
 }

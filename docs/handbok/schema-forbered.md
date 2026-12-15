@@ -4,6 +4,18 @@ title: Förbered schemat
 
 Under **Planering → Schema** växlar du mellan **Förbered**, **Lägg schema** och **Granska** i sidhuvudet. Alla tre visar samma utkast. Där ser du också skolan, läsåret, vilken period schemat gäller och om utkastet är sparat. Ändringar sparas automatiskt. Vid behov kan du välja **Spara nu**.
 
+### När en klass saknar elever
+
+Under **Att åtgärda** ser du vilken klass eller grupp som saknar deltagare. Öppna **Visa berörd undervisning** för att se vilka ämnen och terminer det gäller. Du kan ta fram ett förslag, men kontrollera elevkrockar och platser i salar igen när deltagarna är kända.
+
+1. Välj **Fördela elever i kullen**. Elevmottagande öppnas för samma skola, läsår och kull med filtret **Att fördela**. Antalet gäller hela kullen i ditt urval. Ingen är förvald.
+2. Välj elever, klass och giltighetsdatum. Granska innan du sparar. Om klassen redan har kommande placeringar kan du i stället välja **Visa kommande placeringar**.
+3. Välj **Tillbaka till Förbered**. Uppgifterna hämtas igen. Välj **Fortsätt fördela** om det finns fler elever att placera. Du kan också gå tillbaka utan att spara.
+
+Granska en grupp i **Undervisningsgrupper**. För äldre valbara block kan du se blockets placeringar om uppdraget tillåter det. Återgången räknar inte om schemat och ändrar ingen publicering. En bock vid **Genomgånget** visar att området har granskats. En kvarstående brist syns även efter en sådan markering.
+
+Öppna **Gå direkt till** för att söka upp en viss undervisnings salbehov, en lärares tid eller en provbokning.
+
 ### Jämför två versioner
 
 Välj **Granska → Versionshistorik → Jämför versioner** när utkastet är sparat. Du ser vilket utkast du har öppet. Välj **Gällande publicering per termin** eller en tidigare sparad version av samma utkast. En ny vårpublicering kan gälla samtidigt som hösten följer en äldre helårspublicering. Saknas en publicering för terminen visas passen som tillkomna.
@@ -54,7 +66,7 @@ Förbered visas först när skolan inte har något schemaförslag för läsåret
 
 Om underlaget till ett sparat förslag har ändrats visar **Förbered** skolans aktuella underlag. Välj **Ta fram nytt förslag från aktuellt underlag** när du vill räkna om placeringarna.
 
-Överst står **Nästa uppgift**. Den pekar på det första området där en uppgift saknas, och annars på det första området som ingen har gått igenom. Du väljer själv ordning; inget område är låst.
+Under **Att åtgärda** kan du öppna den uppgift du vill börja med. Välj annars **Underlag**, **Pass och salar**, **Lärartider och regler** eller **Prov och aktiviteter** för att gå igenom ett område i taget.
 
 Kan underlaget inte läsas visas ett besked och knappen **Läs underlaget igen**. Villkoren går att ändra under tiden.
 
@@ -199,14 +211,7 @@ Blocket visar sin status:
 - Två pass ur samma undervisning kan inte ingå i samma block.
 - Samma slut för passen går inte att välja.
 
-## Förutsättningar just nu
-
-Kortet svarar på fyra frågor, var för sig:
-
-1. **Finns uppgifterna?** Vad som saknas. En saknad uppgift räknas inte som fritt utrymme.
-2. **Hur stort är utrymmet?** Kända hinder, till exempel undervisningar utan lämplig sal. Antal möjliga tider och salar räknas inte före ett förslag.
-3. **Vad har prövats?** Inte prövat, kontrollerat eller förslag beräknat.
-4. **Hur bra blev kandidaten?** Tid, sal, kapacitet och håltid efter ett förslag.
+## Kontrollera underlaget och ta fram ett förslag
 
 **Kontrollera underlaget** söker hinder utan att lägga något schema. Kontrollen bevisar inte att hela schemat går att lägga.
 

@@ -10,9 +10,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { DAYS } from './delat.ts';
 import './berakning.css';
 
-/** Vilken beräkning som pågår och när motorns räknetid började (`performance.now()`). Arbetsytan sätter det; `avbrutet` ger beskedet efter Avbryt. */
-export type Motorlage = { typ: 'nytt' | 'fortsatt'; sedan: number | null; avbrutet?: boolean };
-type Fas = 'diagnos' | 'solve' | 'kontroll';
+/** Arbetsytan sätter starttid och tid för färdig beräkning med `performance.now()`. */
+export type Motorlage = { typ: 'nytt' | 'fortsatt'; sedan: number | null; raknatTill?: number; avbrutet?: boolean };
+type Fas = 'diagnos' | 'solve' | 'kontroll' | 'sparar-prov';
 type Lage = 'klart' | 'pagar' | 'vantar';
 
 // Fem dagar med sex pass. Ordningen sprider passen över veckan, och sex rutor förblir lediga.
@@ -34,25 +34,26 @@ function lyssnaLugn(andrad: () => void) {
 const arLugn = () => window.matchMedia(LUGN).matches;
 
 export function Berakningslage({ oppen, motor, steg, solveTimeMs, onAvbryt, aterFokus }: {
-  oppen: boolean; motor: Motorlage | null; steg: 'diagnos' | 'solve'; solveTimeMs: number; onAvbryt: () => void;
+  oppen: boolean; motor: Motorlage | null; steg: Exclude<Fas, 'kontroll'>; solveTimeMs: number; onAvbryt: () => void;
   /** Var fokus hamnar när läget stängs. Utan element går fokus till det som hade fokus före. */
   aterFokus: () => HTMLElement | null;
 }) {
   const rubrik = useRef<HTMLHeadingElement | null>(null);
   const [nu, setNu] = useState(0);
   useEffect(() => {
-    if (!oppen) return;
+    if (!oppen || steg === 'sparar-prov') return;
     const id = window.setInterval(() => setNu(performance.now()), TICK_MS);
     return () => window.clearInterval(id);
-  }, [oppen]);
+  }, [oppen, steg]);
   const lugn = useSyncExternalStore(lyssnaLugn, arLugn, () => false);
   const typ = motor?.typ ?? 'nytt';
-  const forbrukat = steg === 'solve' && motor?.sedan != null ? Math.max(0, nu - motor.sedan) : 0;
-  const fas: Fas = steg === 'diagnos' ? 'diagnos' : forbrukat >= solveTimeMs ? 'kontroll' : 'solve';
+  const forbrukat = motor?.sedan != null ? Math.max(0, (motor.raknatTill ?? nu) - motor.sedan) : 0;
+  const fas: Fas = steg === 'solve' && forbrukat >= solveTimeMs ? 'kontroll' : steg;
+  const sparar = fas === 'sparar-prov';
 
   // Ett nytt förslag fylls i takt med räknetiden. Fortsätt förbättra börjar med en fylld vecka.
   const lagdaVid = (t: number) => typ === 'fortsatt' ? PASS : Math.min(PASS, Math.floor(PASS * t / solveTimeMs));
-  const lagda = fas === 'diagnos' ? 0 : fas === 'kontroll' ? PASS : lagdaVid(forbrukat);
+  const lagda = fas === 'diagnos' ? 0 : fas === 'solve' ? lagdaVid(forbrukat) : PASS;
   const rutor = [...ORDNING];
   const byten = lugn || fas === 'diagnos' ? 0 : Math.floor(Math.min(forbrukat, solveTimeMs) / BYTE_MS);
   for (let k = 1; k <= byten; k++) {
@@ -70,14 +71,16 @@ export function Berakningslage({ oppen, motor, steg, solveTimeMs, onAvbryt, ater
 
   const sekunder = solveTimeMs / 1000, gatt = Math.min(sekunder, forbrukat / 1000);
   const tidText = `${Math.floor(gatt)} av ${sekunder} sekunder`;
-  const not = fas === 'diagnos' ? 'Underlaget kontrolleras. Räknetiden börjar sedan.'
+  const not = sparar ? 'Sparar schema och nationella prov tillsammans…'
+    : fas === 'diagnos' ? 'Underlaget kontrolleras. Räknetiden börjar sedan.'
     : fas === 'kontroll' ? 'Räknetiden är slut. Resultatet kontrolleras innan det visas.'
     : typ === 'fortsatt' ? 'Motorn söker bättre placeringar från ditt schema så länge räknetiden räcker.'
     : 'Motorn lägger passen och söker bättre placeringar så länge räknetiden räcker.';
   const steglista: [string, Lage][] = typ === 'fortsatt'
     ? [['Sökning från ditt schema', fas === 'kontroll' ? 'klart' : 'pagar'], ['Kontroll av resultatet', fas === 'kontroll' ? 'pagar' : 'vantar']]
     : [['Kontroll av underlaget', fas === 'diagnos' ? 'pagar' : 'klart'], ['Placering av passen', fas === 'diagnos' ? 'vantar' : fas === 'solve' ? 'pagar' : 'klart'],
-      ['Kontroll av resultatet', fas === 'kontroll' ? 'pagar' : 'vantar']];
+      ['Kontroll av resultatet', sparar ? 'klart' : fas === 'kontroll' ? 'pagar' : 'vantar']];
+  if (sparar) steglista.push(['Spara schema och nationella prov', 'pagar']);
 
   // Har arbetsytan redan flyttat fokus, till exempel till Före beräkning eller granskningen, står det kvar. Annars väljer arbetsytan mål.
   const tillbaka = () => {
@@ -86,7 +89,11 @@ export function Berakningslage({ oppen, motor, steg, solveTimeMs, onAvbryt, ater
     return aterFokus() ?? true;
   };
 
-  return <Dialog open={oppen} disablePointerDismissal onOpenChange={open => { if (!open) onAvbryt(); }}>
+  return <Dialog open={oppen} disablePointerDismissal onOpenChange={(open, handelse) => {
+    if (open) return;
+    if (sparar) handelse.cancel();
+    else onAvbryt();
+  }}>
     <DialogContent showCloseButton={false} initialFocus={rubrik} finalFocus={tillbaka} data-fas={fas}
       className="schema-berakning max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-6 sm:max-w-xl">
       <DialogHeader>
@@ -94,7 +101,7 @@ export function Berakningslage({ oppen, motor, steg, solveTimeMs, onAvbryt, ater
         <DialogTitle ref={rubrik} tabIndex={-1} className="text-xl leading-tight font-semibold tracking-tight outline-none">{typ === 'fortsatt' ? 'Förbättrar schemat' : 'Tar fram schemaförslag'}</DialogTitle>
         <DialogDescription>{typ === 'fortsatt'
           ? 'Schemamotorn utgår från dina placeringar och söker bättre. Inget ändras förrän du har granskat resultatet.'
-          : 'Schemamotorn lägger passen efter villkoren och söker bättre placeringar. Utkastet ändras först när förslaget är klart.'}</DialogDescription>
+          : 'Schemamotorn lägger passen efter villkoren. Bokade nationella prov planeras innan förslaget sparas.'}</DialogDescription>
       </DialogHeader>
       <div className="schema-berakning-vecka" aria-hidden="true">
         {DAGAR.map(d => <span key={d} className="schema-berakning-dag">{d}</span>)}
@@ -102,7 +109,7 @@ export function Berakningslage({ oppen, motor, steg, solveTimeMs, onAvbryt, ater
           {Array.from({ length: RUTOR }, (_, c) => <span key={`ruta-${c}`} className="schema-berakning-plats" style={ruta(c)}/>)}
           {rutor.slice(0, lagda).map((c, i) => <span key={`pass-${i}`} className="schema-berakning-pass" style={ruta(c, { '--w1': `${45 + i * 17 % 40}%`, '--w2': `${25 + i * 13 % 35}%` })}/>)}
           {markor !== null && <span className="schema-berakning-provar" style={ruta(markor)}/>}
-          {fas !== 'solve' && <span className="schema-berakning-skanna"/>}
+          {(fas === 'diagnos' || fas === 'kontroll') && <span className="schema-berakning-skanna"/>}
         </div>
       </div>
       <div className="grid gap-2">
@@ -120,8 +127,8 @@ export function Berakningslage({ oppen, motor, steg, solveTimeMs, onAvbryt, ater
         </li>)}
       </ol>
       <DialogFooter className="-mx-6 -mb-6 border-border px-6 sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">Om du avbryter ligger utkastet kvar som det är.</p>
-        <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={onAvbryt}>Avbryt beräkningen</Button>
+        {!sparar && <p className="text-sm text-muted-foreground">Om du avbryter ligger utkastet kvar som det är.</p>}
+        <Button type="button" variant="outline" className="ml-auto h-auto min-h-11 whitespace-normal" disabled={sparar} onClick={onAvbryt}>Avbryt beräkningen</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

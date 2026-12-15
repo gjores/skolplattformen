@@ -15,6 +15,7 @@ import { clock } from './delat.ts';
 type Props = {
   source: SchemaForslag; register: SchemaSalregister; rules: SchemaVillkor; schedule: SchemaForslag | null;
   dates: SchemaDatumAndring[]; activities: SchemaDateradAktivitet[]; exams: Set<string>; examsReady: boolean; disabled: boolean;
+  onNeed?: (ref: string) => void;
   onOpen: (key: SchemaDatumNyckel) => void;
 };
 
@@ -26,7 +27,7 @@ export function SalAnvandning(props: Props) {
   </details>;
 }
 
-function SalensPass({ source, register, rules, schedule, dates, activities, exams, examsReady, disabled, onOpen }: Props) {
+function SalensPass({ source, register, rules, schedule, dates, activities, exams, examsReady, disabled, onNeed, onOpen }: Props) {
   const searchId = useId();
   const [chosen, setChosen] = useState(''), [filter, setFilter] = useState(''), [selectedDate, setSelectedDate] = useState('');
   const room = register.salar.find(s => s.id === chosen) ?? register.salar.at(-1)!;
@@ -69,10 +70,11 @@ function SalensPass({ source, register, rules, schedule, dates, activities, exam
         <ul className="max-h-72 divide-y divide-border overflow-y-auto">
           {group.map(row => <li key={row.ref} className="grid gap-1 py-2">
             <p className="wrap-anywhere">{[row.title, row.grupp, row.elever !== null && row.elever + ' elever'].filter(Boolean).join(' · ')}</p>
-            {row.reason ? <p className="text-muted-foreground">{row.reason}</p> : <div className="flex flex-wrap gap-2">
+            {row.reason ? <div className="space-y-1"><p className="text-muted-foreground">{row.reason}</p>
+              {onNeed && <Button type="button" variant="outline" disabled={disabled} onClick={() => onNeed(row.ref)}>Öppna salbehovet<span className="sr-only"> för {row.title} {row.grupp}</span></Button>}</div> : <div className="flex flex-wrap gap-2">
               {slots.filter(o => o.lesson.sal?.undervisning === row.ref && o.lesson.roomId !== room.id).map(o =>
                 <Button key={o.key} type="button" variant="outline" disabled={disabled} onClick={() => onOpen({ lesson: o.lesson.id, originalDate: o.originalDate })}>
-                  Visa pass {clock(o.lesson.startMin!)}<span className="sr-only"> · {row.title} {row.grupp}</span>
+                  Visa pass {clock(o.lesson.startMin!)} · {date && schemaDayHeading(date)}<span className="sr-only"> · {row.title} {row.grupp}</span>
                 </Button>)}
             </div>}
           </li>)}

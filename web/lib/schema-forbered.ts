@@ -43,7 +43,7 @@ export function schemaForbered({ kalla, villkor: v, las, provplan, provbokningsf
         kalla.time.source === 'kalender' ? `Läsårskalender version ${kalla.time.version}, ${kalla.time.schoolDays} skoldagar` : 'Läsårskalender saknas: lika veckor antas',
         n(kalla.fordelning.length, 'undervisning', 'undervisningar'), ...(obemannade ? [`${n(obemannade, 'undervisning', 'undervisningar')} utan lärare`] : [])],
       kontroll: [kalla.members.classesWithoutPupils.length || kalla.members.groupsWithoutMembers.length
-        ? `Elever saknas för ${[kalla.members.classesWithoutPupils.length ? n(kalla.members.classesWithoutPupils.length, 'klass', 'klasser') : '', kalla.members.groupsWithoutMembers.length ? n(kalla.members.groupsWithoutMembers.length, 'grupp', 'grupper') : ''].filter(Boolean).join(' och ')}. Kontrollera elevkrockar och kapacitet när deltagarna är kända.`
+        ? `Elever saknas för ${[kalla.members.classesWithoutPupils.length ? kalla.members.classesWithoutPupils.join(', ') : '', kalla.members.groupsWithoutMembers.length ? kalla.members.groupsWithoutMembers.join(', ') : ''].filter(Boolean).join(' och ')}. Kontrollera elevkrockar och kapacitet när deltagarna är kända.`
         : kalla.members.svenskaPrognoser?.length ? 'Elevunderlaget innehåller prognoser.' : 'Elever finns för alla klasser och grupper.',
         ...(kalla.members.svenskaPrognoser ?? []).map(row => `${row.title} · Prognos ${row.forecast} · ${row.known} registrerade${row.known > row.forecast ? ' · kontrollera salens kapacitet' : ''}`),
         ...inaktuellaSvenskgrupper.map(title => `${title} · Se över gruppen i Tjänstefördelning efter ändringen av timplansunderlaget.`),

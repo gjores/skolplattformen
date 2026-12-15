@@ -52,12 +52,12 @@ const levelLabel = (level: CatalogLevel) => `${level.subjectName} – ${level.it
 const clamp = (date: string, group: StudyGroup) => date < group.startsOn ? group.startsOn : date > group.endsOn ? group.endsOn : date;
 type Draft = { id: string; revision: number; name: string; startsOn: string; endsOn: string; ht: string; vt: string; classIds: string[]; level: CatalogLevel | null; parallelSetId: string; base: StudyGroup | null; fetchPupils: boolean };
 
-type Props = { unitId: string | null; schoolYear: number; scopeKey: string; onSessionLost: () => void };
+type Props = { initialGroupId?: string; initialOn?: string; unitId: string | null; schoolYear: number; scopeKey: string; onSessionLost: () => void };
 export default function ProtectedStudyGroups(props: Props) {
   if (!props.unitId) return <section className="valplan-workspace"><div className="page-heading"><div><h1>Undervisningsgrupper<span className="heading-dot">.</span></h1></div></div><p className="empty-state">Välj en skola för att se läsårets grupper.</p></section>;
   return <Workspace key={`${props.scopeKey}-${props.unitId}-${props.schoolYear}`} {...props} unitId={props.unitId}/>;
 }
-function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: string }) {
+function Workspace({ initialGroupId, initialOn, unitId, schoolYear, onSessionLost }: Props & { unitId: string }) {
   const heading = useId();
   const [data, setData] = useState<StudyGroupRead | null>(null), [loadError, setLoadError] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [mfa, setMfa] = useState(false), [pending, setPending] = useState<StudyGroupCommand | null>(null);
@@ -65,6 +65,7 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
   const [pickedPupils, setPickedPupils] = useState<string[]>([]);
   const [swedishOrganization, setSwedishOrganization] = useState<{ groupId?: string; trigger: HTMLButtonElement } | null>(null);
   const [fromSchedule] = useState(() => {
+    if (initialGroupId) return { groupId: initialGroupId, date: initialOn ?? today() };
     if (typeof window === 'undefined') return null;
     const query = new URLSearchParams(window.location.search);
     if (query.get('fran') !== 'schemakontroll' || query.get('vy') !== 'undervisningsgrupper'
@@ -81,6 +82,7 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
     });
     return () => cancelAnimationFrame(frame);
   }, [focusGroup?.id]);
+  useUnsavedChanges(`navigation-block:study-groups-${unitId}-${schoolYear}`, busy || pending !== null);
   useUnsavedChanges(`study-groups-${unitId}-${schoolYear}`, busy || pending !== null || draft !== null || pickedPupils.length > 0);
   const scope = useMemo(() => ({ unitId, schoolYear }), [unitId, schoolYear]);
   const failedRead = useEffectEvent((caught: unknown) => { if (caught instanceof ApiError && caught.status === 401) onSessionLost(); else setLoadError(true); });
@@ -179,7 +181,7 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
     {loadError && <div className="valplan-alert" role="alert"><p>Grupperna kunde inte hämtas.</p><Button variant="outline" onClick={() => void refresh()}>Försök igen</Button></div>}
     {!data && !loadError && <p className="valplan-muted">Hämtar grupper…</p>}
     {data && <>
-      {fromSchedule && !focusGroup && <p className="validation-warning">Gruppen från schemakontrollen finns inte längre i det aktuella underlaget. Kontrollera grupperna och läs in schemat igen.</p>}
+      {fromSchedule && !focusGroup && <p className="validation-warning">{initialGroupId ? 'Den valda gruppen finns inte längre i underlaget. Gå tillbaka och kontrollera uppgifterna igen.' : 'Gruppen från schemakontrollen finns inte längre i det aktuella underlaget. Kontrollera grupperna och läs in schemat igen.'}</p>}
       <div className="valplan-card">
         <div className="valplan-open">
           <div className="protected-date-field"><label htmlFor={`${heading}-on`}>Ändringar gäller från</label><DatePicker id={`${heading}-on`} value={on} disabled={busy} onValueChange={setOn}/></div>
@@ -219,7 +221,7 @@ function Workspace({ unitId, schoolYear, onSessionLost }: Props & { unitId: stri
           const eligible = alreadyPlaced ? data.pupils.filter(p => !alreadyPlaced.has(p.id) && (!g.svenska || p.classIds.some(id => g.classIds.includes(id)))) : [];
           return <article key={g.id} className="valplan-group">
           <header><h3 ref={g.id === focusGroup?.id ? scheduleGroup : undefined} tabIndex={g.id === focusGroup?.id ? -1 : undefined}>{g.name}</h3>
-            {g.id === focusGroup?.id && <span className="status-badge">Från schemakontrollen · Ändringar gäller från {on}</span>}
+            {g.id === focusGroup?.id && <span className="status-badge">{initialGroupId ? 'Berörd grupp' : 'Från schemakontrollen'} · Ändringar gäller från {on}</span>}
             <small>{g.startsOn} – {g.endsOn} · HT {formatTimplanMinutes(g.minutesHt) || '0'} · VT {formatTimplanMinutes(g.minutesVt) || '0'} h{g.classIds.length ? ` · ${classNames(g.classIds)}` : ''}</small>
             {g.svenska ? <small>{forecast != null && `Prognos ${forecast} · `}{placed} placerade{forecast != null && placed > forecast ? ' · Över prognosen' : ''}</small> : <small>{members.length} elever</small>}
           </header>

@@ -31,6 +31,7 @@ test('Förbered visar varför en sal passar och öppnar rätt matematikpass utan
   await page.goto('/e2e/fixtures/schema-preview.html');
   await expect(page.getByText('Sparat på servern', { exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: 'Arbetsytor' }).getByRole('button', { name: 'Förbered' }).click();
+  await page.getByRole('button', { name: 'Pass och salar', exact: true }).click();
   const panel = page.locator('[data-omrade="salar"] details').filter({ hasText: 'Var kan salen användas?' });
   await panel.getByText('Var kan salen användas?', { exact: true }).click();
   const sal = panel.getByRole('combobox', { name: 'Sal att undersöka' });
@@ -41,7 +42,8 @@ test('Förbered visar varför en sal passar och öppnar rätt matematikpass utan
   await expect(rad).toContainText('18 platser, gruppen har 22 elever.');
   await sal.selectOption('sal-3');
   await expect(rad).toContainText('Saknar projektor.');
-  await expect(rad.getByRole('button')).toHaveCount(0);
+  await expect(rad.getByRole('button', { name: /Öppna salbehovet/ })).toBeVisible();
+  await expect(rad.getByRole('button', { name: /Visa pass/ })).toHaveCount(0);
   await sal.selectOption('sal-1');
   // Det här tillfället kortas fem minuter jämfört med grundschemat.
   await expect(panel).toContainText('09:20–10:25 Matematik');

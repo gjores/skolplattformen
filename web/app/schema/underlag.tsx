@@ -27,7 +27,7 @@ export function Underlag({ forslag }: { forslag: SchemaForslag }) {
           <li>{forslag.members.pupils} elevers klasser och gruppmedlemskap under {forslag.period === 'lasar' ? 'läsåret' : 'terminen'} avgör vilka pass som inte får gå samtidigt.</li>
           {forslag.members.withoutChoice.map((x, i) => <li key={i}>{x.title}: {x.count} {x.count === 1 ? 'elev' : 'elever'} i blockets klasser har ingen grupp och räknas som lediga när blocket går.</li>)}
           {forslag.members.groupsWithoutMembers.length > 0 && <li>Grupper utan elever ({forslag.members.groupsWithoutMembers.length}): {forslag.members.groupsWithoutMembers.join(', ')}. En sådan grupp upptar hela sina klasser, eller ingen elev om den hör till ett block där andra grupper har elever.</li>}
-          {forslag.members.classesWithoutPupils.length > 0 && <li>Klasser utan elever i registret: {forslag.members.classesWithoutPupils.join(', ')}.</li>}
+          {forslag.members.classesWithoutPupils.length > 0 && <li>Klasser utan elever i schemaunderlaget: {forslag.members.classesWithoutPupils.join(', ')}.</li>}
         </ul>}</div>
     <SvenskaPrognoser forslag={forslag}/>
     {forslag.omitted.length > 0 && <div className="schema-list"><h2>Inte med i förslaget ({forslag.omitted.length})</h2>

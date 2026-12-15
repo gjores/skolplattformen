@@ -30,12 +30,13 @@ const conflictCard = 'min-w-0 rounded-md border border-destructive bg-(--destruc
 
 export function Provkonflikter({ conflicts, headingRef, bookingNames, onOpenBooking, salprov }: Props) {
   const heading = useId();
-  const [valt, setValt] = useState<SchemaNyttProvPlanering | null>(null);
+  const [val, setValt] = useState<SchemaNyttProvPlanering | null>(null);
+  const valt = val && salprov?.val.alternativ.includes(val) ? val : null;
   if (!conflicts.length) return null;
   const namn = (id: string | null) => salprov?.forslag.rooms.find(s => s.id === id)?.name;
   const fran = salprov && namn(salprov.val.fran);
   const till = valt?.salbyte?.till;
-  const valtPass = till && conflicts[0].pass.find(p => p.tillfallesId === schemaDatumNyckel(till));
+  const valtPass = till && conflicts.flatMap(item => item.pass).find(p => p.tillfallesId === schemaDatumNyckel(till));
 
   const days = new Map<string, SchemaNyttProvDatumkonflikt[]>();
   for (const conflict of [...conflicts].sort((a, b) => a.datum.localeCompare(b.datum))) {
@@ -79,7 +80,7 @@ export function Provkonflikter({ conflicts, headingRef, bookingNames, onOpenBook
                     const sal = plan.salbyte!.till.room, platser = salprov.forslag.villkor.salregister?.salar.find(s => s.id === sal)?.platser;
                     return <Button key={sal} type="button" variant={plan === valt ? 'default' : 'outline'} aria-pressed={plan === valt}
                       disabled={salprov.disabled || salprov.stale} onClick={() => setValt(plan)}>
-                      Pröva {namn(sal)}{platser ? ` · ${platser} platser` : ''}<span className="sr-only"> för {pass.titel}</span>
+                      Pröva {namn(sal)}{platser ? ` · ${platser} platser` : ''} · {schemaDateText(pass.datum)}<span className="sr-only"> för {pass.titel}</span>
                     </Button>;
                   })}
                   {!salprov.val.alternativ.some(p => p.salbyte && schemaDatumNyckel(p.salbyte.till) === pass.tillfallesId) &&

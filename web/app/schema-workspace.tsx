@@ -3,12 +3,14 @@
 // Var passen ligger för hand hålls i utkastet (lib/schema-utkast.ts) med ångra och gör om i flera steg; en ändring görs först när kontrollen har svarat.
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { ArrowLeftIcon, ChevronDownIcon, ListChecksIcon } from 'lucide-react';
+import { ArrowLeftIcon, CalendarDaysIcon, ChevronDownIcon, ListChecksIcon, SlidersHorizontalIcon } from 'lucide-react';
+import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { api, ApiError } from '@/lib/server-client.ts';
 import { useRequestConfirm } from '@/lib/unsaved-changes.tsx';
 import { SCHEMA_DRAFT_VERSION, schemaDraftHash, verifySchemaDraftResetReply, type SchemaDraftDatedOverride, type SchemaDraftResetRequest, type SchemaDraftSave } from '@/lib/schema-draft-contract.ts';
 import { type SchemaSparinnehall, type SchemaSparstatus } from '@/lib/schema-spara.ts';
 import { useSchemaSpara } from './schema/use-spara.ts';
+import { usePreparationActions } from './schema/preparation-actions';
 import { useSchemaUnderlag } from './schema/use-underlag.ts';
 import { Sparstatus } from './schema/sparstatus.tsx';
 import { SalAnvandning } from './schema/sal-anvandning.tsx';
@@ -31,11 +33,13 @@ import { Villkorsforslag, type VillkorsSokning } from './schema/villkorsforslag.
 import { Lagesstatus } from './schema/lagesstatus.tsx';
 import { Salar } from './schema/salar.tsx';
 import { Samtidighetsblock } from './schema/block.tsx';
-import { ForberedOversikt, ForutsattningarKort, Omrade, Ytval, forberedAnkare, rememberYta, storedYta, useGenomgang, type SchemaYta } from './schema/forbered.tsx';
+import { ForberedOmradesval, ForberedOversikt, Omrade, Omradesgenomgang, Ytval, forberedAnkare, gruppForOmrade, oppnaOmrade, rememberYta, storedYta, useGenomgang,
+  type ForberedAtgard, type ForberedGrupp, type ForberedMal, type SchemaYta } from './schema/forbered.tsx';
 import { GranskaUtkast, type GranskaMal } from './schema/granska.tsx';
 import { JamforResurser } from './schema/jamfor-resurser.tsx';
-import { schemaForbered } from '@/lib/schema-forbered.ts';
-import { nationellaProvBokningsfel, type NationellProvbokning } from '@/lib/nationella-prov.ts';
+import { schemaForbered, type ForberedOmrade } from '@/lib/schema-forbered.ts';
+import { saltabellRader } from '@/lib/schema-saltabell.ts';
+import { nationellaProvBrist, nationellaProvBokningsfel, type NationellProvbokning } from '@/lib/nationella-prov.ts';
 import { Salsattningspanel, type SalsattningVisning } from './schema/salsattning.tsx';
 import { SALFEL, salsattningPlaceringar, tilldelaSalar } from '@/lib/schema-salsattning.ts';
 import { flyttSal } from '@/lib/schema-utan-sal.ts';
@@ -51,9 +55,9 @@ import { Terminsjamforelse } from './schema/terminsjamforelse.tsx';
 import { VeckaVal } from './schema/vecka-val.tsx';
 import { UnderlagHinder } from './schema/underlag-hinder.tsx';
 import { Fordelning } from './schema/fordelning.tsx';
-import { schemaDatumOriginal, schemaDatumNyckel, schemaDatumErsatt, parseSchemaDatumSvar, type SchemaDatumNyckel, type SchemaDatumTillfalle, type SchemaDatumAndring, type SchemaDatumSvar } from '@/lib/schema-datum.ts';
+import { schemaDatumNyckel, schemaDatumOriginal, schemaDatumErsatt, parseSchemaDatumSvar, type SchemaDatumNyckel, type SchemaDatumTillfalle, type SchemaDatumAndring, type SchemaDatumSvar } from '@/lib/schema-datum.ts';
 import { DatumFlytt } from './schema/datum-flytt.tsx';
-import { grundschemaVal, schemaDateText, schemaDayHeading, schemaVeckaVal, schemaVisningsDagar, type SchemaVeckaVal } from '@/lib/schema-vecka.ts';
+import { grundschemaVal, schemaDateText, schemaDayHeading, schemaMonday, schemaVeckaVal, schemaVisningsDagar, type SchemaVeckaVal } from '@/lib/schema-vecka.ts';
 import { Viloyta } from './schema/viloyta.tsx';
 import { Villkor, storedVillkor } from './schema/villkor.tsx';
 import { Tid, tidAvvikelser } from './schema/tid.tsx';
@@ -134,22 +138,22 @@ const REASON: Record<string, string> = {
   schema_engine_busy: 'Schemamotorn räknar redan på andra förslag. Försök igen om en stund.',
   schema_engine_bad_reply: 'Schemamotorns svar kunde inte kontrolleras. Inget förslag visas.',
 };
-function message(error: unknown): string {
+function message(error: unknown, planerarProv = false): string {
   if (error instanceof SchemaContractError) return 'Schemamotorns svar kunde inte kontrolleras. Läs om sidan och försök igen.';
   if (error instanceof ApiError) {
     if (error.reason === 'schema_nytt_prov_unresolved') {
       const hinder = error.schemaNyttProv;
-      return [
-        'Nationella prov behöver ses över innan du kan använda förslaget.',
-        hinder?.unplaced ? `${hinder.unplaced} pass saknar tid.` : '',
-        hinder?.resourceIssues ? `${hinder.resourceIssues} provbokningar behöver ses över.` : '',
-        hinder?.remainingMinutes ? `${hinder.remainingMinutes} minuter undervisning återstår att ersätta.` : '',
-        hinder?.dateIssues ? `${hinder.dateIssues} datumavvikelser behöver rättas.` : '',
-      ].filter(Boolean).join(' ');
+      const detaljer = hinder && [hinder.bookings ? `${hinder.bookings} ${hinder.bookings === 1 ? 'provbokning' : 'provbokningar'} kontrollerades.` : '',
+        hinder.unplaced ? `${hinder.unplaced} pass saknar tid.` : '',
+        hinder.resourceIssues ? `${hinder.resourceIssues} resursproblem behöver ses över.` : '',
+        hinder.remainingMinutes ? `${hinder.remainingMinutes} minuter undervisning återstår att ersätta.` : '',
+        hinder.dateIssues ? `${hinder.dateIssues} ${hinder.dateIssues === 1 ? 'datumavvikelse' : 'datumavvikelser'} behöver ses över.` : ''].filter(Boolean).join(' ');
+      return ['Nationella prov behöver ses över innan ett nytt schema kan sparas.', detaljer, 'Det sparade utkastet ligger kvar.'].filter(Boolean).join(' ');
     }
-    if (error.reason === 'schema_nytt_prov_calendar') return 'Fastställ läsårskalendern innan du räknar om schemat med bokade nationella prov.';
-    if (error.reason === 'schema_nytt_prov_rektor') return 'Rektor behöver räkna om schemat för att kunna tilldela provvakter.';
-    if (error.reason === 'schema_nytt_prov_weekly') return 'Grundschemat fick en regelavvikelse vid slutkontrollen. Ta fram ett nytt förslag.';
+    if (error.reason === 'schema_nytt_prov_calendar') return 'Fastställ läsårskalendern innan du tar fram ett schema med bokade nationella prov.';
+    if (error.reason === 'schema_nytt_prov_rektor') return 'En rektor behöver ta fram schemat när nationella prov är bokade.';
+    if (error.reason === 'schema_nytt_prov_weekly') return 'Grundschemat fick en regelavvikelse vid slutkontrollen. Ta fram ett nytt förslag. Det sparade utkastet ligger kvar.';
+    if (planerarProv && error.status === 409 && error.reason) return 'Schemat, provplanen eller underlaget har ändrats. Läs in det aktuella utkastet och ta fram ett nytt förslag.';
     if (error.issues.length) return error.issues.join(' ');
     if (error.reason && REASON[error.reason]) return REASON[error.reason];
     if (error.status === 403) return 'Ditt uppdrag tillåter inte den här åtgärden.';
@@ -199,6 +203,8 @@ const placeringsBasNyckel = (r: SchemaKontrollRequest): string => JSON.stringify
 
 type Props = { unitId: string | null; schoolYear: number; scopeKey: string; schoolName?: string | null; onSessionLost: () => void; fonster?: SchemaFonsterTarget; personalLookup?: boolean };
 type FlyttAtgard = Extract<SchemaUtkastAtgard, { type: 'move' | 'park' | 'swap' | 'lock' | 'undo' | 'redo' }>;
+type Flyttfel = string | { tillfallen: string[] };
+const datumvisning = (date: string, mode: 'vecka' | 'intervall'): SchemaVeckaVal => ({ mode, monday: schemaMonday(date), from: date, to: date });
 // Bara vyvalet lagras här. Själva utkastet hämtas alltid från servern för den valda perioden.
 const periodKey = (unitId: string, schoolYear: number) => `schema-period:${unitId}:${schoolYear}`;
 function storedPeriod(unitId: string, schoolYear: number): SchemaPeriod {
@@ -215,6 +221,7 @@ export default function SchemaWorkspace(props: Props) {
 
 function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fonster, personalLookup = false }: Props & { unitId: string }) {
   const resultHeading = useId(), kontrollrubrik = useRef<HTMLHeadingElement | null>(null);
+  const schemarubrik = useRef<HTMLHeadingElement>(null);
   const [berakningOpen, setBerakningOpen] = useState(false), berakningKnapp = useRef<HTMLButtonElement | null>(null);
   const confirm = useRequestConfirm();
   const historik = useRef<HistoryPanel>(null);
@@ -227,6 +234,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const [tomningsMarkor, setTomningsMarkor] = useState<{ draftId: string; revision: number } | null>(null), [tomningsfel, setTomningsfel] = useState<string | null>(null);
   const tomningsknapp = useRef<HTMLButtonElement>(null), fokuseraTomning = useRef(false);
   const [provSparat, setProvSparat] = useState<{ period: SchemaPeriod; revision: number; provrevision: number; provdag: string } | null>(null);
+  const [schemalagdaProv, setSchemalagdaProv] = useState<{ period: SchemaPeriod; draftId: string; revision: number; antal: number; flyttar: number; minuter: number } | null>(null);
   const [provFranDatumvy, setProvFranDatumvy] = useState<string | null>(null);
   const provSparas = useRef(false);
   const [datumPicked, setDatumPicked] = useState<(SchemaDatumTillfalle & { expectedInputKey: string; grundFingerprint: string; period: SchemaPeriod }) | null>(null);
@@ -247,22 +255,32 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   // Förslaget som motorn räknade fram; tid och mått uppdateras efter varje kontroll. Var passen ligger står i utkastet.
   const [fore, setFore] = useState<{ key: string; findings: SchemaDiagnosFynd[]; releaseLocks?: boolean } | null>(null), [foreTid, setForeTid] = useState<string | null>(null);
   // Vald yta (05.2-SM-UXF-31). Utan eget val visas Förbered tills ett förslag finns.
-  const [ytaVal, setYtaVal] = useState<SchemaYta | null>(() => storedYta(unitId, schoolYear)), [genomgang, setGenomgang] = useGenomgang(unitId, schoolYear);
-  const [granskatPass, setGranskatPass] = useState<{ mal: GranskaMal; scope: string; term: SchemaTerm } | null>(null);
+  const [ytaVal, setYtaVal] = useState<SchemaYta | null>(() => {
+    const q = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+    if (q.get('fran') === 'studieplan' && q.get('planeringsskola') === unitId && q.get('planeringslasar') === String(schoolYear)) return 'granska';
+    return storedYta(unitId, schoolYear);
+  }), [genomgang, setGenomgang] = useGenomgang(unitId, schoolYear);
+  const [forberedGrupp, setForberedGrupp] = useState<ForberedGrupp>('underlag');
+  const [forberedMal, setForberedMal] = useState<(ForberedMal & { nr: number }) | null>(null);
+  const [larartabellOppet, setLarartabellOppet] = useState(false);
+  const [forberedBerakningsvalOppet, setForberedBerakningsvalOppet] = useState(false);
+  const forberedForslagKnapp = useRef<HTMLButtonElement>(null);
+  const malnummer = useRef(0);
+  const [visatPass, setVisatPass] = useState<{ mal: GranskaMal; scope: string; term: SchemaTerm; franGranskning: boolean } | null>(null);
   const [jamforOpen, setJamforOpen] = useState(false), jamforId = useId();
   const provforslagPanel = useRef<HTMLElement>(null), provGranskaRetur = useRef<HTMLElement | null>(null);
   const bevaraSchemaRubrik = useRef<HTMLHeadingElement>(null);
   const fokuseraProvforslag = useRef(false);
   const fokuseraProv = useRef<string | null>(null);
-  const granskaFokus = useRef<GranskaMal | null>(null), granskaPassRubrik = useRef<HTMLHeadingElement | null>(null);
-  const valjYta = (next: SchemaYta) => {
-    if (next !== 'schema') { setGranskatPass(null); setJamforOpen(false); granskaFokus.current = null; }
+  const passvisningFokus = useRef<GranskaMal | null>(null), visatPassRubrik = useRef<HTMLHeadingElement | null>(null);
+  const valjYta = useCallback((next: SchemaYta) => {
+    if (next !== 'schema') { setVisatPass(null); setJamforOpen(false); passvisningFokus.current = null; }
+    if (next !== 'forbered') { setForberedMal(null); setForberedBerakningsvalOppet(false); }
     setYtaVal(next); rememberYta(unitId, schoolYear, next);
-  };
+  }, [unitId, schoolYear]);
   // Tilldela salar och behåll tiderna (05.2-SM-UXF-41): förhandsgranskningen och kontrollens svar för just den.
   const [salsattning, setSalsattning] = useState<(SalsattningVisning & { svar: SchemaKontroll | null }) | null>(null);
-  const [berakningssteg, setBerakningssteg] = useState<'forbereder' | 'diagnos' | 'solve'>('diagnos');
-  // Beräkningsläget (05.2-SM-UXF-54) gäller nytt förslag och Fortsätt förbättra, inte Kontrollera underlaget.
+  const [berakningssteg, setBerakningssteg] = useState<'forbereder' | 'diagnos' | 'solve' | 'sparar-prov'>('diagnos');
   const [motor, setMotor] = useState<Motorlage | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [base, setBase] = useState<SchemaForslag | null>(null);
   const [solveTimeMs, setSolveTimeMs] = useState<SchemaSolveTimeMs>(SCHEMA_SOLVE_DEFAULT_MS);
@@ -291,8 +309,6 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const placementReturn = useRef<HTMLElement | null>(null), previousPlacement = useRef<PlaceringSokning | null>(null);
   // Tidsvillkor som servern ändå svarade 409 för (de ändrar vilka pass som finns), och villkor vars prövning misslyckades: prövas inte igen av sig själva.
   const [kraverNytt, setKraverNytt] = useState<string | null>(null), [misslyckat, setMisslyckat] = useState<string | null>(null);
-  const [provhinder, setProvhinder] = useState<{ nyckel: string; provrevision: number | null; request: SchemaForslagRequest; solveTimeMs: SchemaSolveTimeMs; hinder: SchemaNyttProvHinder; salgrund?: SalprovGrund } | null>(null);
-  const provhinderRubrik = useRef<HTMLHeadingElement>(null);
   // Villkoren som kontroll, möjliga starttider och Följ passet prövar (05.2-SM-VILLKOR-DIREKT): nuvarande villkor när grunden är förslagets och villkoren
   // går att använda, annars förslagets. Ett ändrat tidsvillkor prövas alltså direkt; en ändrad grund kräver ett nytt förslag.
   const villkorKey = villkorNyckel(villkor), forslagetsKey = base ? villkorNyckel(base.villkor) : villkorKey;
@@ -301,9 +317,10 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const nyttArsvillkor: SchemaVillkor = { ...villkor, timeBasis: 'lasar' };
   const provade = !base || grundAndrad || issues.length ? base?.villkor ?? villkor : villkor, provadeKey = villkorNyckel(provade);
   const kontroll = kontrollSvar && kontrollSvar.villkor === provadeKey ? kontrollSvar.svar : null;
-  const [moveError, setMoveErrorState] = useState<string | null>(null), [moved, setMoved] = useState('');
+  const [flyttfel, setMoveErrorState] = useState<Flyttfel | null>(null), [moved, setMoved] = useState('');
+  const moveError = typeof flyttfel === 'string' ? flyttfel : null;
   const focusMoveError = useRef(false);
-  const setMoveError = useCallback((value: string | null, autofocus = true) => { focusMoveError.current = autofocus && value !== null; setMoveErrorState(value); }, []);
+  const setMoveError = useCallback((value: Flyttfel | null, autofocus = true) => { focusMoveError.current = autofocus && value !== null; setMoveErrorState(value); }, []);
   const moveErrorRef = useRef<HTMLDivElement | null>(null), searchSequence = useRef(0);
   // Följ passet (05.2-SM-FOLJ): passet panelen visar, och om panelen är låst till det i stället för att följa markeringen.
   // Villkor i tabell (05.2-SM-VILLKORSTABELL) är en vy i vyväljaren; `villkorMal` är raden som "Ändra" på ett fält i veckan öppnar.
@@ -317,6 +334,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const tabell = useRef<HTMLDivElement | null>(null), visaFokus = useRef<string | null>(null);
   const resursvy = useRef<HTMLDivElement | null>(null);
   const running = useRef<AbortController | null>(null), week = useRef<HTMLDivElement | null>(null), focus = useRef<string | null>(null), dayField = useRef<HTMLSelectElement | null>(null), rest = useRef<HTMLDivElement | null>(null), skipClick = useRef(false);
+  const avbrytbarBerakning = useRef<AbortController | null>(null);
+  const [provhinder, setProvhinder] = useState<{ nyckel: string; provrevision: number | null; request: SchemaForslagRequest; solveTimeMs: SchemaSolveTimeMs; hinder: SchemaNyttProvHinder; salgrund?: SalprovGrund } | null>(null);
+  const provhinderRubrik = useRef<HTMLHeadingElement>(null);
   const passRubrik = useRef<HTMLHeadingElement | null>(null);
   /** Passet att lägga fokus på: knappen i veckan, eller radens aktiva cell i passtabellen. */
   const passElement = useCallback((id: string): HTMLElement | null => {
@@ -348,7 +368,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       const restored = schemaUtkast({ ...tomtUtkast(), layers: utkast.layers }, { type: 'reset', forslag: draft?.base ? { lessons: draft.base.lessons, locks: draft.locks } : { lessons: [] } });
       dispatchLocal({ type: 'hydrate', state: { ...restored, intentional: draft?.intentional ?? [] } });
       setKontroll(draft?.base && draft.control ? { svar: draft.control, villkor: villkorNyckel(draft.basisVillkor!) } : null);
-      setChosen(''); setFolj(null); setFore(null); setSokning(null); setFortsatt(null); setNyttForslag(null); setGranskatPass(null); setError(null); setMoveError(null); setMoved('');
+      setChosen(''); setFolj(null); setFore(null); setSokning(null); setFortsatt(null); setNyttForslag(null); setVisatPass(null); setError(null); setMoveError(null); setMoved('');
       setKraverNytt(null); setMisslyckat(null); setProvhinder(null);
     },
   });
@@ -374,6 +394,20 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const periodbyteStoppat = busy || checking || granskarOmrakning || !spara.ready || sparstatus.phase === 'loading' || (sparstatus.phase === 'stale' && sparstatus.dirty);
   const yta: SchemaYta = fonster ? 'schema' : ytaVal ?? (base ? 'schema' : 'forbered');
   const visaForbered = yta === 'forbered', visaSchema = yta === 'schema', visaGranska = yta === 'granska';
+  const oppnaForbered = useCallback((mal: ForberedMal) => {
+    const nr = ++malnummer.current;
+    setForberedGrupp(gruppForOmrade(mal.omrade));
+    setForberedMal({ ...mal, nr });
+    if (mal.omrade === 'larartider') setLarartabellOppet(true);
+  }, []);
+  useEffect(() => {
+    if (!visaForbered || !forberedMal || forberedMal.ref) return;
+    if (forberedMal.omrade === 'regler') {
+      const form = document.querySelector<HTMLDetailsElement>('#forbered-regler details.schema-villkor');
+      if (form) form.open = true;
+    }
+    oppnaOmrade(forberedMal.omrade);
+  }, [visaForbered, forberedMal]);
   useEffect(() => {
     if (!visaGranska) return;
     if (fokuseraProvforslag.current) {
@@ -417,7 +451,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   }, [nationellaProv.document, provunderlag, personalLookup]);
   // Med salregister läses det också när ett förslag finns, så att passens tillåtna salar, elevantal och kapacitet följer registret och salbehoven (05.2-SM-UXF-21).
   const salNyckel = villkor.salregister ? villkorNyckel([villkor.salregister, villkor.salbehov ?? [], villkor.egna.filter(r => r.typ === 'sal')]) : '';
-  const underlagLas = useSchemaUnderlag({ enabled: !fonster && (inaktuelltUnderlag || !base || (!!villkor.salregister && !grundAndrad)) && spara.ready && sparstatus.phase !== 'loading' && !busy && issues.length === 0,
+  const underlagLas = useSchemaUnderlag({ enabled: !fonster && (visaForbered || inaktuelltUnderlag || !base || (!!villkor.salregister && !grundAndrad)) && spara.ready && sparstatus.phase !== 'loading' && !busy && issues.length === 0,
     request: { unitId, schoolYear, period: inaktuelltUnderlag ? period : base?.period ?? period, villkor: base && !inaktuelltUnderlag ? villkor : berakningsVillkor },
     extra: inaktuelltUnderlag ? `aktuellt:${salNyckel}` : salNyckel, onSessionLost });
   const salbild = !inaktuelltUnderlag && forslag && underlagLas.forslag && underlagLas.forslag.grundFingerprint === forslag.grundFingerprint ? underlagLas.forslag : null;
@@ -425,12 +459,19 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const aktuelltUnderlag = !busy && !underlagLas.loading && !underlagLas.error && !issues.length ? underlagLas.forslag : null;
   const forutsattningar = inaktuelltUnderlag ? aktuelltUnderlag : salbild ?? forslag ?? underlagLas.forslag;
   const granskaScope = JSON.stringify([period, forslag?.grundFingerprint]);
-  const granskaMal = granskatPass?.scope === granskaScope ? granskatPass.mal : null;
+  const passvisning = visatPass?.scope === granskaScope ? visatPass : null;
+  const visatPassMal = passvisning?.mal;
   const antalLas = inaktuelltUnderlag ? 0 : Object.keys(utkast.locked).length;
   // Checklistan räknas bara när Förbered visas: den behövs inte i Lägg schema eller i utlyfta fönster och ska inte fördröja synk efter en flytt.
-  const forberedPunkter = useMemo(() => visaForbered ? schemaForbered({ kalla: forutsattningar, villkor, las: antalLas, provplan: nationellaProv.document,
+  const pupilActions = usePreparationActions({ unitId, schoolYear, enabled: visaForbered && !fonster, read: underlagLas, saved: forslag });
+  const aktuellKalla = underlagLas.aktuell ? underlagLas.forslag : forutsattningar;
+  const forberedPunkter = useMemo(() => visaForbered ? schemaForbered({ kalla: aktuellKalla, villkor, las: antalLas, provplan: nationellaProv.document,
     provbokningsfel: provbokningsfel.size, provlasning: nationellaProv.reading ? 'laddar' : nationellaProv.readFailed ? 'fel' : provunderlag?.gallerGymnasiet === false ? 'ej-tillamplig' : 'klar' }) : [],
-    [visaForbered, forutsattningar, villkor, antalLas, nationellaProv.document, provbokningsfel, nationellaProv.reading, nationellaProv.readFailed, provunderlag?.gallerGymnasiet]);
+    [visaForbered, aktuellKalla, villkor, antalLas, nationellaProv.document, provbokningsfel, nationellaProv.reading, nationellaProv.readFailed, provunderlag?.gallerGymnasiet]);
+  const forberedSalar = useMemo(() => visaForbered && forutsattningar ? saltabellRader(forutsattningar, villkor) : [], [visaForbered, forutsattningar, villkor]);
+  const valtForberedObjekt = useMemo(() => forberedMal?.ref ? { ref: forberedMal.ref, nr: forberedMal.nr, resurs: forberedMal.resurs } : null, [forberedMal]);
+  const larartidsmal = useMemo((): VillkorstabellMal | null => forberedMal?.omrade === 'larartider'
+    ? { flik: 'larare', ref: forberedMal.ref, typ: forberedMal.ref ? 'sparrad' : undefined, nr: forberedMal.nr } : null, [forberedMal]);
   // Passen med aktuell salbild: var de ligger kommer från utkastet, vilka salar de får ha från den senaste läsningen.
   const passMedSal = useMemo(() => { if (!forslag) return []; if (!salbild) return forslag.lessons; const by = new Map(salbild.lessons.map(l => [l.id, l]));
     return forslag.lessons.map(l => { const u = by.get(l.id); return u ? { ...l, roomIds: u.roomIds, sal: u.sal } : l; }); }, [forslag, salbild]);
@@ -438,14 +479,16 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     if (next === period || periodbyteStoppat) return;
     if (sparstatus.phase !== 'stale' && !await spara.flush()) return;
     rememberPeriod(unitId, schoolYear, next);
+    setForberedMal(null);
     setJamforTerminer(false);
     setTomningsMarkor(null); setTomningsfel(null);
+    setSchemalagdaProv(null); setMotor(null);
     setProvSparat(null); setProvFranDatumvy(null);
-    setBase(null); dispatchLocal({ type: 'reset', forslag: { lessons: [] } }); setDatedOverrides([]); setDatedActivities([]); setDatedActivityDefinitions([]); setAktivitetForslag(null); setKontroll(null); setFolj(null); setFortsatt(null); setNyttForslag(null); setGranskatPass(null); setPeriod(next);
+    setBase(null); dispatchLocal({ type: 'reset', forslag: { lessons: [] } }); setDatedOverrides([]); setDatedActivities([]); setDatedActivityDefinitions([]); setAktivitetForslag(null); setKontroll(null); setFolj(null); setFortsatt(null); setNyttForslag(null); setVisatPass(null); setPeriod(next);
   }
   async function lasServerversion() {
     if (sparstatus.dirty && !await confirm({ title: 'Läs serverns version?', description: 'Dina lokala ändringar ersätts med det senast sparade utkastet på servern.', confirmLabel: 'Läs serverns version', cancelLabel: 'Behåll lokala ändringar' })) return;
-    setGranskatPass(null);
+    setVisatPass(null); setForberedMal(null);
     spara.read();
   }
 
@@ -515,17 +558,18 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
 
   // Huvudfönstret äger reducer, nätanrop och ångring. Elevlistor och lokala resursval ingår inte i det delade tillståndet.
   type Delat = { base: typeof base; utkast: typeof utkast; villkor: typeof villkor; kontrollSvar: typeof kontrollSvar; period: SchemaPeriod;
-    busy: boolean; checking: boolean; sparstatus: SchemaSparstatus; draftName: string; datedOverrides: typeof datedOverrides; datedActivities: typeof datedActivities; datedActivityDefinitions: typeof datedActivityDefinitions; activityTypes: typeof activityTypes; error: typeof error; moveError: typeof moveError; moved: string; kraverNytt: typeof kraverNytt; misslyckat: typeof misslyckat; fore: typeof fore; datumKontroll: typeof datumKontroll; datumKlar: string; sokning: typeof sokning; villkorsSokning: typeof villkorsSokning };
+    busy: boolean; checking: boolean; sparstatus: SchemaSparstatus; draftName: string; datedOverrides: typeof datedOverrides; datedActivities: typeof datedActivities; datedActivityDefinitions: typeof datedActivityDefinitions; activityTypes: typeof activityTypes; error: typeof error; flyttfel: typeof flyttfel; moved: string; kraverNytt: typeof kraverNytt; misslyckat: typeof misslyckat; fore: typeof fore; datumKontroll: typeof datumKontroll; datumKlar: string; sokning: typeof sokning; villkorsSokning: typeof villkorsSokning };
   type SynkAtgard = { typ: 'utkast'; action: SchemaUtkastAtgard } | { typ: 'andra'; action: FlyttAtgard } | { typ: 'villkor'; value: SchemaVillkor }
     | { typ: 'arbetsvillkor'; value: SchemaVillkor } | { typ: 'run'; continueAnyway: boolean; releaseLocks?: boolean } | { typ: 'pick'; id: string } | { typ: 'search'; value: SchemaPlaceringVal }
     | { typ: 'date'; key: SchemaDatumNyckel; change: SchemaDatumAndring | null; expectedInputKey: string; grundFingerprint: string; period: SchemaPeriod } | { typ: 'apply-condition'; index: number; key: string } | { typ: 'apply-placement'; index: number; key: string } | { typ: 'close-placement' } | { typ: 'intent'; key: string; on: boolean };
   const synk = useSchemaSynk<Delat, SynkAtgard>({ unitId, schoolYear, scopeKey, fonster,
-    state: { base, utkast, villkor, kontrollSvar, period, busy, checking, sparstatus, draftName, datedOverrides, datedActivities, datedActivityDefinitions, activityTypes, error, moveError, moved, kraverNytt, misslyckat, fore, datumKontroll, datumKlar, sokning, villkorsSokning },
+    state: { base, utkast, villkor, kontrollSvar, period, busy, checking, sparstatus, draftName, datedOverrides, datedActivities, datedActivityDefinitions, activityTypes, error, flyttfel, moved, kraverNytt, misslyckat, fore, datumKontroll, datumKlar, sokning, villkorsSokning },
     blocked: busy || checking,
     onState: state => {
       if (state.base && (state.base.unitId !== unitId || state.base.schoolYear !== schoolYear)) return;
       setBase(state.base); dispatchLocal({ type: 'hydrate', state: state.utkast }); setVillkorLocal(state.villkor); setKontroll(state.kontrollSvar);
-      setPeriod(state.period); setBusy(state.busy); setChecking(state.checking); setError(state.error); setMoveError(state.moveError); setMoved(state.moved);
+      setPeriod(state.period); setBusy(state.busy); setChecking(state.checking); setError(state.error); setMoved(state.moved);
+      if (JSON.stringify(state.flyttfel) !== JSON.stringify(flyttfel)) setMoveError(state.flyttfel);
       setKraverNytt(state.kraverNytt); setMisslyckat(state.misslyckat); setFore(state.fore);
       setDatumKontroll(state.datumKontroll); if (state.base?.grundFingerprint !== base?.grundFingerprint || state.period !== period || state.sparstatus.phase === 'stale' || state.datumKlar !== datumKlar) setDatumPicked(null); setDatumKlar(state.datumKlar);
       setSokning(state.sokning); setVillkorsSokning(state.villkorsSokning); setRemoteSave(state.sparstatus); setDraftName(state.draftName); setDatedOverrides(state.datedOverrides); setDatedActivities(state.datedActivities ?? []); setDatedActivityDefinitions(state.datedActivityDefinitions ?? []); setActivityTypes(state.activityTypes);
@@ -573,9 +617,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     else andraArbetsvillkor(value);
   }
   useEffect(() => {
-    if (!moveError || !focusMoveError.current || document.querySelector('[role=dialog]')) return;
+    if (!flyttfel || !focusMoveError.current || document.querySelector('[role=dialog]')) return;
     moveErrorRef.current?.focus(); moveErrorRef.current?.scrollIntoView({ block: 'center' });
-  }, [moveError]);
+  }, [flyttfel]);
 
   useEffect(() => {
     if (sokning) { previousPlacement.current = sokning; return; }
@@ -593,7 +637,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     return () => cancelAnimationFrame(frame);
   }, [sokning, base?.grundFingerprint, passElement]);
   useEffect(() => () => { running.current?.abort(); searchRunning.current?.abort(); }, []);
-  useEffect(() => { if (picked && !visaFokus.current && !granskaFokus.current) (dayField.current?.matches(':enabled') ? dayField.current : passRubrik.current)?.focus(); }, [picked]);
+  useEffect(() => { if (picked && !visaFokus.current && !passvisningFokus.current) (dayField.current?.matches(':enabled') ? dayField.current : passRubrik.current)?.focus(); }, [picked]);
   // Visa i veckan (05.2-SM-PASSTABELL): när veckan är ritad får passet fokus och rullas fram.
   useEffect(() => {
     const el = visaFokus.current ? week.current?.querySelector<HTMLElement>(`[data-lesson="${visaFokus.current}"]`) : null;
@@ -601,13 +645,13 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     visaFokus.current = null; el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' });
   });
   useEffect(() => {
-    const mal = granskaFokus.current;
+    const mal = passvisningFokus.current;
     if (!visaSchema || !mal) return;
     const id = CSS.escape(mal.lesson);
     const selector = mal.originalDate ? `[data-occurrence="${CSS.escape(schemaDatumNyckel({ lesson: mal.lesson, originalDate: mal.originalDate }))}"]` : `[data-lesson="${id}"]`;
     const pass = week.current?.querySelector<HTMLElement>(selector) ?? (!mal.originalDate ? rest.current?.querySelector<HTMLElement>(`[data-schema-rest-lesson="${id}"]`) : null);
-    const element = pass?.matches(':enabled') ? pass : granskaPassRubrik.current;
-    granskaFokus.current = null;
+    const element = pass?.matches(':enabled') ? pass : visatPassRubrik.current;
+    passvisningFokus.current = null;
     element?.focus({ preventScroll: true });
     element?.scrollIntoView({ block: 'center' });
   });
@@ -647,9 +691,11 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     let request = salval?.request ?? berakningsInput(releaseLocks);
     const key = JSON.stringify(request);
     const continuing = continueAnyway && fore?.key === JSON.stringify(berakningsInput());
-    setNyttForslag(null); setFortsatt(null); setProvhinder(null);
+    setNyttForslag(null); setFortsatt(null);
     let granskningsklar = false;
-    const controller = new AbortController(); running.current = controller; setBusy(true); setBerakningssteg('forbereder'); setError(null); setMotor({ typ: 'nytt', sedan: null });
+    const controller = new AbortController(); running.current = controller; avbrytbarBerakning.current = controller;
+    setBusy(true); setBerakningssteg('forbereder'); setError(null); setMotor({ typ: 'nytt', sedan: null });
+    setProvhinder(null);
     try {
       searchRunning.current?.abort(); searchRunning.current = null; setSokning(null); setVillkorsSokning(null); setSalsattning(null);
       async function los<T>(post: (input: SchemaForslagRequest) => Promise<T>): Promise<T> {
@@ -730,7 +776,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         granskningsklar = true;
         return;
       }
-      spara.acceptNewBasis(); setDatedOverrides([]); setDatumPicked(null); setGranskatPass(null);
+      setProvSparat(null); setSchemalagdaProv(null);
+      spara.acceptNewBasis(); setDatedOverrides([]); setDatumPicked(null); setVisatPass(null);
       setBase(next); setVillkor(next.villkor); dispatch({ type: 'reset', forslag: next }); setFortsatt(null); setBerakningOpen(false); valjYta('schema'); setFolj(null); setShownTerm('ht'); setChosen('');
       if (next.metrics.lessons > 0) requestAnimationFrame(() => { if (!document.querySelector('[role="dialog"]')) berakningKnapp.current?.focus(); });
       setVisning(grundschemaVal());
@@ -741,11 +788,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       if (caught instanceof ApiError && caught.status === 401) { onSessionLost(); return; }
       if (caught instanceof ApiError && caught.reason === 'schema_nytt_prov_unresolved' && caught.schemaNyttProv) {
         setProvhinder({ nyckel: key, provrevision: nationellaProv.revision, request, solveTimeMs, hinder: caught.schemaNyttProv });
-        requestAnimationFrame(() => provhinderRubrik.current?.focus());
-        return;
-      }
-      setError(message(caught));
+      } else setError(message(caught, true));
     } finally {
+      if (avbrytbarBerakning.current === controller) avbrytbarBerakning.current = null;
       if (!granskningsklar) spara.pause(false);
       if (running.current === controller) { running.current = null; setBusy(false); }
     }
@@ -766,7 +811,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     const request: SchemaFortsattRequest = { ...original, ...(locks.size ? { locks: { grundFingerprint: original.grundFingerprint, placements: [...locks.values()] } } : {}), solveTimeMs };
     const key = currentContinueKey.current, controller = new AbortController();
     fortsattVersion.current = granskningsversion();
-    setNyttForslag(null);
+    setNyttForslag(null); avbrytbarBerakning.current = controller;
     running.current = controller; setBusy(true); setError(null); setBerakningssteg('solve'); setMotor({ typ: 'fortsatt', sedan: performance.now() });
     searchRunning.current?.abort(); setSokning(null); setVillkorsSokning(null); setSalsattning(null);
     setFortsatt({ key, request, result: null, loading: true, error: null, kvalitetsval });
@@ -780,7 +825,10 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       const text = caught instanceof ApiError && (caught.status === 409 || caught.status === 400) ? 'Motorn kunde inte utgå från de befintliga placeringarna. Ta fram ett nytt schemaförslag med det aktuella underlaget. Ditt schema finns kvar.'
         : `${message(caught)} Ditt nuvarande schema finns kvar.`;
       setFortsatt({ key, request, result: null, loading: false, error: text, kvalitetsval });
-    } finally { if (running.current === controller) { running.current = null; setBusy(false); } }
+    } finally {
+      if (avbrytbarBerakning.current === controller) avbrytbarBerakning.current = null;
+      if (running.current === controller) { running.current = null; setBusy(false); }
+    }
   }
 
   function behallNuvarande() {
@@ -792,23 +840,23 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     requestAnimationFrame(() => (omrakning ? omrakningsknapp.current ?? fortsattKnapp() : fortsattKnapp())?.focus());
   }
 
-  /** Avbryt i beräkningsläget: webbläsaren slutar vänta och utkastet lämnas orört. Motorn kan räkna klart omgången på servern. */
+  /** Webbläsaren slutar vänta. Motorn kan räkna klart den pågående omgången. */
   function avbrytBerakning() {
-    if (!busy || !motor) return;
+    const controller = avbrytbarBerakning.current;
+    if (!controller || controller !== running.current || !motor) return;
     if (motor.typ === 'fortsatt') { behallNuvarande(); return; }
-    running.current?.abort(); setMotor({ ...motor, avbrutet: true });
+    controller.abort(); setMotor({ ...motor, avbrutet: true });
   }
   function fortsattKnapp(): HTMLElement | null {
     return [fortsattStart.current, continueButton.current, berakningKnapp.current]
       .find(el => el?.isConnected && el.getClientRects().length > 0 && !el.matches(':disabled')) ?? null;
   }
-  /** Fokus när beräkningsläget stängs: Beräkning efter ett nytt förslag, granskningen efter Fortsätt förbättra, annars knappen som startade. */
+
   function fokusEfterBerakning(): HTMLElement | null {
     const synlig = (el: HTMLElement | null | undefined) => el?.isConnected && el.getClientRects().length > 0 && !el.matches(':disabled') ? el : null;
     if (motor?.typ === 'fortsatt') return synlig(document.querySelector<HTMLElement>('[data-schema-continue-panel] h2')) ?? fortsattKnapp();
     if (nyttForslag) return synlig(document.querySelector<HTMLElement>('[data-schema-omrakning] h2'));
-    // Efter ett nytt förslag är Ta fram schemaförslag dold och Beräkning tar fokus; efter avbrott eller fel står startknappen kvar.
-    return synlig(omrakningsknapp.current) ?? [...document.querySelectorAll<HTMLElement>(`button[type="submit"][form="${CSS.escape(regelformId)}"]`)].map(synlig).find(el => el) ?? synlig(berakningKnapp.current);
+    return synlig(provhinderRubrik.current) ?? synlig(forberedForslagKnapp.current) ?? synlig(omrakningsknapp.current) ?? [...document.querySelectorAll<HTMLElement>(`button[type="submit"][form="${CSS.escape(regelformId)}"]`)].map(synlig).find(el => el) ?? synlig(berakningKnapp.current) ?? schemarubrik.current;
   }
 
   async function anvandFortsatt() {
@@ -1006,9 +1054,11 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         placements: placeradePass(candidate.lessons), locks: candidate.locks ?? [], intentional: [], datedOverrides: [], activityTypes },
       prov: { provrevision, sourceHash, resultHash, ...(provplanering.salbyte && { salbyte: provplanering.salbyte }) },
     };
-    parseSchemaNyttProvSaveReply(await api.post<unknown>('/api/schema/forslag/spara', request, controller.signal), request);
+    const receipt = parseSchemaNyttProvSaveReply(await api.post<unknown>('/api/schema/forslag/spara', request, controller.signal), request);
     if (controller.signal.aborted) return;
     setNyttForslag(null); setProvSparat(null);
+        setSchemalagdaProv({ period, draftId: receipt.draftId, revision: receipt.revision, antal: provplanering.bookings,
+          flyttar: provplanering.moveCount, minuter: provplanering.replacedMinutes });
     setBerakningOpen(false); setVisning(grundschemaVal()); setJamforTerminer(false); valjYta('schema');
     spara.read(); nationellaProv.onReload();
   }
@@ -1035,8 +1085,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         dispatchLocal({ type: 'hydrate', state: { ...replaced, intentional: draft.intentional } });
       }
       setKontroll({ svar: checked, villkor: villkorNyckel(draft.workingVillkor) });
-      setDatumPicked(null); setGranskatPass(null); setChosen(''); setFolj(null); setShownTerm('ht'); setVisning(grundschemaVal()); setJamforTerminer(false);
+      setDatumPicked(null); setVisatPass(null); setChosen(''); setFolj(null); setShownTerm('ht'); setVisning(grundschemaVal()); setJamforTerminer(false);
       setFore(null); setKraverNytt(null); setMisslyckat(null); setMoveError(null); setNyttForslag(null); spara.pause(false);
+      setProvSparat(null); setSchemalagdaProv(null);
       if (val.dateradAktivitet) visaDateradAktivitet(val.dateradAktivitet.activity, candidate);
       setMoved('Det nya schemaförslaget har sparats.');
     } catch (caught) {
@@ -1133,7 +1184,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     const day = l.day ?? 0, starts = startTimes(forslag, day, l.durationMin + l.marginMin, l.marginBeforeMin);
     setTarget({ day, startMin: l.startMin !== null && starts.includes(l.startMin) ? l.startMin : starts[0] ?? forslag.days[day].startMin, room: l.roomId });
     dispatch({ type: 'pick', lesson: l.id }); setMoveError(null);
-    if (picked === l.id && !visaFokus.current && !granskaFokus.current) (dayField.current?.matches(':enabled') ? dayField.current : passRubrik.current)?.focus();
+    if (picked === l.id && !visaFokus.current && !passvisningFokus.current) (dayField.current?.matches(':enabled') ? dayField.current : passRubrik.current)?.focus();
     // Följ passet följer markeringen tills panelen låses.
     setFolj(f => f && !f.locked ? { ...f, lesson: l.id } : f);
   }
@@ -1151,7 +1202,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     if (redigeringStoppad || checking || busy || running.current) return;
     if (action.type === 'move' || action.type === 'park' || action.type === 'swap') {
       const changing = new Set([action.lesson, ...(action.type === 'swap' ? [action.other] : action.fler ?? [])]);
-      if (datedOverrides.some(a => changing.has(a.lesson))) { setMoveError('Passet har ändrade datumtillfällen. Återställ dem i datumvyn innan du flyttar passet i grundschemat, eller ändra bara det valda tillfället.'); return; }
+      const tillfallen = datedOverrides.filter(a => changing.has(a.lesson)).map(schemaDatumNyckel);
+      if (tillfallen.length) { setMoveError({ tillfallen }); return; }
     }
     if (action.type === 'lock') {
       dispatch(action); setMoveError(null); setMoved(action.locked ? 'Passens tider är låsta inför nästa beräkning.' : 'Passens lås är borttagna.'); return;
@@ -1420,7 +1472,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     if (grundAndrad || issues.length) { setMoveError('Ta fram ett nytt förslag med de ändrade villkoren innan du ändrar ett datumtillfälle.'); return; }
     const o = hamtaTillfalle(k);
     if (!o) { setMoveError('Tillfället finns inte längre i det aktuella schemat. Välj tillfället igen.'); return; }
-    dispatch({ type: 'pick', lesson: null }); setDatumPicked({ ...o, expectedInputKey: JSON.stringify(datumInput()), grundFingerprint: forslag.grundFingerprint, period: forslag.period }); setMoveError(null);
+    dispatch({ type: 'pick', lesson: null });
+    setDatumPicked({ ...o, expectedInputKey: JSON.stringify(datumInput()), grundFingerprint: forslag.grundFingerprint, period: forslag.period });
+    setMoveError(null);
   }
   async function andraDatum(key: SchemaDatumNyckel | null, change: SchemaDatumAndring | null, history?: { type: 'undo' | 'redo'; overrides: SchemaDatumAndring[] }, expectedInputKey?: string, salFingeravtryck?: string) {
     if (expectedInputKey && expectedInputKey !== JSON.stringify(datumInput())) { setMoveError('Schemat har ändrats sedan datumdialogen öppnades. Välj tillfället igen; inget har ändrats.'); return; }
@@ -1451,14 +1505,14 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       if (history) dispatch({ type: history.type }); else dispatch({ type: 'datum', fore: datedOverrides, efter: reply.datedOverrides, text: change ? 'Ändrat datumtillfälle' : 'Återställt datumtillfälle' });
       setDatedOverrides(reply.datedOverrides); setDatumPicked(null); setDatumKlar(`${key ? schemaDatumNyckel(key) : 'history'}:${++dateSequence.current}`);
       setDatumKontroll({ key: JSON.stringify({ ...input, dates: [] }), reply });
-      if (visaSchema && granskaMal?.originalDate && visning.mode !== 'grundschema') {
-        const current = { lesson: granskaMal.lesson, originalDate: granskaMal.originalDate };
+      if (visaSchema && visatPassMal?.originalDate && visning.mode !== 'grundschema') {
+        const current = { lesson: visatPassMal.lesson, originalDate: visatPassMal.originalDate };
         if (!key || schemaDatumNyckel(key) === schemaDatumNyckel(current)) {
           const date = reply.datedOverrides.find(a => schemaDatumNyckel(a) === schemaDatumNyckel(current))?.date ?? current.originalDate;
           const term = forslag.time.calendar?.days.find(d => d.date === date)?.term;
           if (term) setShownTerm(term);
-          setVisning({ mode: 'intervall', monday: '', from: date, to: date });
-          granskaFokus.current = granskaMal;
+          setVisning(datumvisning(date, passvisning?.franGranskning ? 'intervall' : visning.mode));
+          passvisningFokus.current = visatPassMal;
         }
       }
       setMoved(`${history ? history.type === 'undo' ? 'Datumändringen är ångrad.' : 'Datumändringen är gjord igen.' : 'Tillfället är ändrat.'} Grundschemat har samma placeringar.${reply.total ? ` ${reply.total} regelavvikelser på de kontrollerade datumen.` : ''}`);
@@ -1765,6 +1819,13 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const sparadProvdag = sparatProvforslag && provBokningar.find(b => b.id === sparatProvforslag.provdag);
   const sparatProvAktuellt = sparatProvforslag && !sparstatus.dirty && sparstatus.phase === 'saved'
     && sparstatus.revision === sparatProvforslag.revision && nationellaProv.revision === sparatProvforslag.provrevision;
+  const sparadeNyaProv = schemalagdaProv && spara.ready && !sparstatus.dirty && sparstatus.phase === 'saved'
+    && schemalagdaProv.period === period && schemalagdaProv.draftId === spara.draftId && schemalagdaProv.revision === sparstatus.revision ? schemalagdaProv : null;
+  useEffect(() => {
+    if (sparadeNyaProv && (document.activeElement === document.body || document.activeElement === schemarubrik.current)) berakningKnapp.current?.focus();
+  }, [sparadeNyaProv]);
+  const forstaSparadeProvdag = sparadeNyaProv && !nationellaProv.reading && !nationellaProv.readFailed
+    && provBokningar.find(b => provDagar.get(b.datum) && options.some(r => r.key === provNyckel(b)));
   function visaProvdag(id: string) {
     const bokning = provBokningar.find(b => b.id === id);
     if (!bokning || !forslag?.time.calendar) return;
@@ -1874,7 +1935,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     visaFokus.current = l.id;
     markeraPass(l);
   }
-  function visaGranskaPass(mal: GranskaMal) {
+  function visaPassISchemat(mal: GranskaMal, franGranskning = true) {
     const l = forslag?.lessons.find(pass => pass.id === mal.lesson);
     if (!forslag || !l) return;
     const occurrence = mal.originalDate ? hamtaTillfalle({ lesson: l.id, originalDate: mal.originalDate }) : undefined;
@@ -1883,11 +1944,11 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     valjPassresurs(occurrence?.lesson ?? l);
     setShownTerm(term);
     setJamforTerminer(false);
-    setVisning(occurrence ? { mode: 'intervall', from: occurrence.date, to: occurrence.date, monday: '' } : grundschemaVal());
+    setVisning(occurrence ? datumvisning(occurrence.date, franGranskning ? 'intervall' : 'vecka') : grundschemaVal());
     setVy('vecka');
     visaFokus.current = null;
-    granskaFokus.current = mal;
-    setGranskatPass({ mal, term, scope: granskaScope });
+    passvisningFokus.current = mal;
+    setVisatPass({ mal, term, scope: granskaScope, franGranskning });
     setJamforOpen(false);
     valjYta('schema');
     if (occurrence) { dispatch({ type: 'pick', lesson: null }); setMoveError(null); }
@@ -1895,6 +1956,11 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   }
   function diagnosVillkor(resource?: SchemaDiagnosResurs) {
     if (resource?.id.startsWith('kluster-')) { diagnosMal({ target: 'grupper', label: 'Öppna undervisningsgrupper' }); return; }
+    if (visaForbered) {
+      const larare = resource?.typ === 'larare' && forutsattningar?.resurser.larare.some(rad => rad.ref === resource.id);
+      oppnaForbered(larare ? { omrade: 'larartider', ref: resource.id } : { omrade: 'regler' });
+      return;
+    }
     if (forslag && resource) {
       const flik = resource.typ === 'undervisning' ? 'amne' : resource.typ;
       setVillkorMal({ flik, ref: resource.id, nr: Date.now() }); setVy('villkor');
@@ -1907,6 +1973,22 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     if (action.target === 'villkor') { diagnosVillkor(action.resource); return; }
     const view = { tjanst: 'tjanst', grupper: 'undervisningsgrupper', timplan: 'timplaner' }[action.target];
     window.open(`/?${new URLSearchParams({ vy: view, planeringsskola: unitId, planeringslasar: String(schoolYear) })}`, '_blank', 'noopener');
+  }
+  function oppnaDiagnosfynd(fynd: SchemaDiagnosFynd) {
+    if (visaForbered && fynd.action.target === 'villkor') {
+      if (['block_hinder', 'block_inaktuellt', 'indivisible_time', 'activity_time', 'too_short'].includes(fynd.code)) {
+        oppnaForbered({ omrade: 'lektioner' });
+        return;
+      }
+      if (['sal_saknas', 'no_room', 'too_little_room_time'].includes(fynd.code)) {
+        const pass = new Set(fynd.lessons);
+        const undervisningar = new Set(forutsattningar?.lessons.filter(l => pass.has(l.id)).map(l => l.sal?.undervisning ?? l.undervisning).filter(Boolean));
+        const ref = undervisningar.size === 1 && villkor.salregister?.salar.length ? [...undervisningar][0] : undefined;
+        oppnaForbered({ omrade: 'salar', ref });
+        return;
+      }
+    }
+    diagnosMal(fynd.action);
   }
   const tabellAtgarder = (l: SchemaForslagLesson) => ({ ...meny.passAtgarder(l), visaIVeckan: l.day !== null ? () => visaIVeckan(l) : undefined });
   const tabellRubrik = (l: SchemaForslagLesson) => l.day === null ? `${l.title} · utan tid` : `${l.title} · ${meny.text(l).slice(l.title.length + 1)}`;
@@ -1982,35 +2064,73 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const recoveryKey = JSON.stringify(berakningsInput());
   const diagnosAktuell = fore?.key === recoveryKey ? fore : null;
   const aktuelltProvhinder = provhinder?.nyckel === recoveryKey && provhinder.provrevision === nationellaProv.revision ? provhinder : null;
-  function visaProvunderlag(omrade: 'underlag' | 'aktiviteter', bokning?: string) {
+  function granskaForberedOmrade(omrade: 'underlag' | 'aktiviteter') {
     valjYta('forbered');
-    requestAnimationFrame(() => {
-      const sektion = document.getElementById(forberedAnkare(omrade));
-      const mal = (bokning ? document.getElementById(`schema-prov-bokning-${bokning}`) : null)
-        ?? sektion?.querySelector<HTMLElement>('h2, h3');
-      mal?.scrollIntoView({ block: 'center' });
-      mal?.focus({ preventScroll: true });
-    });
+    oppnaForbered({ omrade });
   }
   const recoveryFore = fore?.key === recoveryKey ? fore : null;
   const hinderUnderlag = inaktuelltUnderlag ? aktuelltUnderlag : forslag;
   const underlagshinder = hinderUnderlag && hinderUnderlag.metrics.lessons === 0 && <UnderlagHinder forslag={hinderUnderlag} onTeaching={() => diagnosMal({ target: 'tjanst', label: 'Öppna tjänstefördelningen' })} onNeeds={() => diagnosMal({ target: 'timplan', label: 'Öppna timplanerna' })}/>;
   // Ytorna Förbered och Lägg schema (05.2-SM-UXF-31) visar samma utkast. Formuläret för regler och aktivitetslistan finns på båda och ritas där ytan står.
+  const motorlageOppet = !fonster && busy && motor !== null && berakningssteg !== 'forbereder';
+  const berakningsbesked = busy && !motorlageOppet && !fortsatt?.loading ? {
+    forbereder: 'Förbereder ett nytt schemaförslag…',
+    diagnos: 'Kontrollerar underlaget före beräkning…',
+    solve: `Schemamotorn räknar, upp till ${solveTimeMs / 1000} sekunder. Därefter kontrolleras resultatet.`,
+    'sparar-prov': 'Sparar schema och nationella prov tillsammans…',
+  }[berakningssteg] : '';
+  const blockeradeNycklar = new Set(flyttfel && typeof flyttfel !== 'string' ? flyttfel.tillfallen : []);
+  const blockeradeTillfallen = forslag && blockeradeNycklar.size ? datedOverrides
+    .filter(datum => blockeradeNycklar.has(schemaDatumNyckel(datum)))
+    .sort((a, b) => a.originalDate.localeCompare(b.originalDate) || a.startMin - b.startMin) : [];
+  const datumHinder = forslag && blockeradeTillfallen.length > 0 && <div ref={moveErrorRef} tabIndex={-1} className="valplan-alert min-w-0" role="alert">
+    <h2 className="text-base font-semibold">Grundschemat kunde inte ändras</h2>
+    <p>De här tillfällena har redan ändrats. Visa ett tillfälle i veckan för att kunna ändra eller återställa det separat.</p>
+    <ul className="w-full divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
+      {blockeradeTillfallen.map(datum => {
+        const original = schemaDatumOriginal(forslag, datum);
+        const pass = original?.lesson ?? forslag.lessons.find(lesson => lesson.id === datum.lesson);
+        const titel = pass ? [pass.title, names(pass.classIds, forslag.classes)].filter(Boolean).join(' · ') : 'Ändrat pass';
+        const start = original?.lesson.startMin;
+        const nyTid = `${clock(datum.startMin)}–${clock(datum.startMin + datum.durationMin)}`;
+        const olikaSalar = original && original.lesson.roomId !== datum.room;
+        return <li key={schemaDatumNyckel(datum)} className="flex flex-wrap items-center justify-between gap-3 p-3">
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold">{titel}</p>
+            <dl className="grid gap-x-3 text-sm sm:grid-cols-[auto_1fr]">
+              <dt>Ordinarie tillfälle</dt>
+              <dd>{schemaDayHeading(datum.originalDate)}{original && start != null && ` · ${clock(start)}–${clock(start + original.length)}`}{olikaSalar && ` · ${roomName(original.lesson.roomId) || 'Ingen sal'}`}</dd>
+              <dt>Ändrat tillfälle</dt>
+              <dd>{schemaDayHeading(datum.date)} · {nyTid}{olikaSalar && ` · ${roomName(datum.room) || 'Ingen sal'}`}</dd>
+            </dl>
+          </div>
+          <Button type="button" variant="outline" aria-label={`Visa tillfället för ${titel}, ${schemaDayHeading(datum.date)} ${clock(datum.startMin)}`}
+            disabled={!original || busy || checking || redigeringStoppad} onClick={() => visaPassISchemat(datum, false)}>Visa tillfället</Button>
+        </li>;
+      })}
+    </ul>
+  </div>;
   const salgrund = aktuelltProvhinder?.salgrund;
   const salprov = salgrund && aktuelltProvhinder ? { ...salgrund, disabled: busy || checking, stale: versionAndrad(salgrund.version),
     onSelect: (plan: SchemaNyttProvPlanering) => void run(false, false, false, { grund: salgrund, plan, request: aktuelltProvhinder.request }),
     onKeep: () => { setProvhinder(null); setMoved('Förslaget har lagts åt sidan. Ditt schema är oförändrat.'); },
   } : undefined;
   const meddelanden = <>
-    <output aria-live="polite" className="schema-note">{busy && !fortsatt?.loading ? berakningssteg === 'forbereder' ? 'Förbereder ett nytt schemaförslag…' : berakningssteg === 'diagnos' ? 'Kontrollerar underlaget före beräkning…' : `Schemamotorn räknar, upp till ${solveTimeMs / 1000} sekunder. Därefter kontrolleras resultatet.` : motor?.avbrutet ? 'Beräkningen avbröts. Utkastet är oförändrat.' : ''}</output>
-    {!sokning && diagnosAktuell && diagnosAktuell.findings.length > 0 && <ForeBerakning findings={diagnosAktuell.findings} busy={busy || checking} onContinue={() => void run(true, diagnosAktuell.releaseLocks)} onTarget={diagnosMal}/>}
+    <output aria-live="polite" className="schema-note">{berakningsbesked || (motor?.avbrutet ? 'Beräkningen avbröts. Utkastet är oförändrat.' : '')}</output>
+    {!sokning && diagnosAktuell && diagnosAktuell.findings.length > 0 && <ForeBerakning findings={diagnosAktuell.findings} busy={busy || checking} onContinue={() => void run(true, diagnosAktuell.releaseLocks, false)} onTarget={oppnaDiagnosfynd}/>}
     {error && <div className="valplan-alert" role="alert"><p>{error}</p></div>}
     {!fonster && aktuelltProvhinder && <Provhinder key={aktuelltProvhinder.nyckel} {...aktuelltProvhinder} salprov={salprov}
-      headingRef={provhinderRubrik} disabled={busy || checking} onBookings={() => visaProvunderlag('aktiviteter')}
-      onBasis={() => visaProvunderlag('underlag')} onBooking={ref => visaProvunderlag('aktiviteter', ref)} onSessionLost={onSessionLost}/>}
+      headingRef={provhinderRubrik} disabled={busy || checking} onBookings={() => granskaForberedOmrade('aktiviteter')} onBasis={() => granskaForberedOmrade('underlag')}
+      onBooking={(ref, resurs) => {
+        valjYta('forbered');
+        oppnaForbered(nationellaProv.document?.bokningar.some(b => b.id === ref)
+          ? { omrade: 'aktiviteter', ref, resurs } : { omrade: 'aktiviteter' });
+      }}
+      onSessionLost={onSessionLost}/>}
     {moveError && <div ref={moveErrorRef} tabIndex={-1} className="valplan-alert" role="alert"><p>{moveError}</p></div>}
+    {datumHinder}
     {!inaktuelltUnderlag && underlagshinder}
-    {!forslag && !busy && !error && !aktuelltProvhinder && <p className="empty-state">Inget förslag ännu. Välj vad schemat gäller, se över villkoren och ta fram ett schemaförslag.</p>}
+    {!visaForbered && !forslag && !busy && !error && !aktuelltProvhinder && <p className="empty-state">Inget förslag ännu. Välj vad schemat gäller, se över villkoren och ta fram ett schemaförslag.</p>}
   </>;
   const regelformId = `${resultHeading}-regler`;
   // En kvarvarande salbild kan visas under omläsning. Förhandsgranskning och användning behöver den aktuella läsningen.
@@ -2030,7 +2150,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const senasteSteg = utkast.undo.at(-1), angraText = senasteSteg && arbetsvillkorSteg(senasteSteg) ? `Ångra: ${senasteSteg.text.charAt(0).toLocaleLowerCase('sv')}${senasteSteg.text.slice(1)}` : 'Ångra';
   const granskarForslag = !!(sokning || granskarOmrakning || diagnosAktuell?.findings.length);
   const harPass = !!forslag?.metrics.lessons;
-  const taFramKnapp = <Button type="submit" form={regelformId} variant={granskarForslag || (!visaForbered && harPass) ? 'outline' : 'default'} disabled={busy || checking || issues.length > 0}>{busy ? 'Räknar…' : 'Ta fram schemaförslag'}</Button>;
+  const taFramKnapp = <Button type="submit" form={regelformId} variant={aktuelltProvhinder || granskarForslag || (!visaForbered && harPass) ? 'outline' : 'default'} disabled={busy || checking || issues.length > 0}>{busy ? berakningssteg === 'sparar-prov' ? 'Sparar…' : 'Räknar…' : 'Ta fram schemaförslag'}</Button>;
   const berakningsform = <form id={regelformId} className="schema-controls" onSubmit={e => { e.preventDefault(); void run(); }}>
       <label>Räknetid per omgång<select value={solveTimeMs} disabled={busy || checking} onChange={e => setSolveTimeMs(Number(e.target.value) as SchemaSolveTimeMs)}>
         {SCHEMA_SOLVE_TIMES.map(ms => <option key={ms} value={ms}>{ms / 1000} sekunder</option>)}
@@ -2040,6 +2160,47 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       {!visaForbered && harPass && <p className="schema-note schema-wide">{grundAndrad ? 'Passens underlag har ändrats. Ta fram ett nytt schemaförslag för den nya uppdelningen.' : 'Fortsätt förbättra utgår från ditt nuvarande schema. Låsta pass och pass med datumändringar ligger kvar. Ett nytt schemaförslag räknar om placeringarna.'}</p>}
       <p className="schema-note schema-wide">Ämnenas sammanlagda tid för läsåret kommer från timplanen, via tjänstefördelningen. Ett gemensamt veckomönster används på hösten och våren när undervisningen och lärarna är desamma. Tid och kortningar räknas över årets faktiska lektionstillfällen. Undervisning som bara går en termin ligger kvar där.</p>
     </form>;
+  const forberedBokningar = visaForbered && !nationellaProv.reading && !nationellaProv.readFailed && provunderlag?.gallerGymnasiet !== false ? nationellaProv.document?.bokningar ?? [] : [];
+  const kallaForbered = forberedPunkter.find(punkt => punkt.id === 'underlag');
+  const forberedUppgifter: ForberedAtgard[] = [];
+  if (visaForbered) {
+    const knappPerOmrade: Partial<Record<ForberedOmrade, string>> = { underlag: 'Öppna underlaget', lektioner: 'Visa lektioner och block',
+      salar: 'Öppna salar', regler: 'Rätta villkoren', aktiviteter: 'Öppna provplanen' };
+    const saluppgifter = forberedSalar.filter(rad => rad.behov === null || rad.hinder);
+    const provfel = forberedBokningar.filter(bokning => provbokningsfel.has(bokning.id));
+    for (const punkt of forberedPunkter) {
+      if (!punkt.nasta || !punkt.saknas) continue;
+      if (punkt.id === 'salar' && villkor.salregister?.salar.length && saluppgifter.length) {
+        forberedUppgifter.push(...saluppgifter.map(rad => ({
+          mal: { omrade: 'salar' as const, ref: rad.ref },
+          text: [rad.title, rad.grupp].filter(Boolean).join(' · '),
+          detalj: rad.hinder ?? 'Salbehov saknas.',
+          knapp: 'Öppna salbehovet',
+        })));
+      } else if (punkt.id === 'aktiviteter' && provfel.length) {
+        forberedUppgifter.unshift(...provfel.map(bokning => ({
+          mal: { omrade: 'aktiviteter' as const, ref: bokning.id, resurs: provunderlag ? nationellaProvBrist(personalLookup ? bokning : { ...bokning, vakter: [] }, provunderlag)?.resurs : undefined },
+          text: [bokning.namn, provNamn(bokning), schemaDateText(bokning.datum)].join(' · '),
+          detalj: provbokningsfel.get(bokning.id),
+          knapp: 'Öppna provbokningen',
+        })));
+      } else {
+        forberedUppgifter.push({ mal: { omrade: punkt.id }, text: punkt.nasta, knapp: knappPerOmrade[punkt.id] ?? punkt.atgard });
+      }
+    }
+    if (issues.length) forberedUppgifter.sort((a, b) => Number(b.mal.omrade === 'regler') - Number(a.mal.omrade === 'regler'));
+  }
+  const kanOppnaSparatForslag = harPass && !inaktuelltUnderlag && !grundAndrad;
+  const forberedUpptagen = busy || checking || !spara.ready;
+  const nyttForberedForslag = <Button type="button" ref={forberedForslagKnapp} variant={kanOppnaSparatForslag && !busy ? 'outline' : 'default'}
+    disabled={forberedUpptagen || issues.length > 0} onClick={() => { setForberedBerakningsvalOppet(false); void run(); }}>
+    {busy ? berakningssteg === 'sparar-prov' ? 'Sparar…' : 'Räknar…' : 'Ta fram schemaförslag'}
+  </Button>;
+  const omradesgenomgang = (id: ForberedOmrade) => {
+    const punkt = forberedPunkter.find(p => p.id === id);
+    return punkt && <Omradesgenomgang punkt={punkt} genomgang={genomgang} onGenomgang={setGenomgang} disabled={busy || checking}/>;
+  };
+  const doljForbered = (id: ForberedOmrade) => forberedGrupp !== gruppForOmrade(id);
   const villkorsform = !fonster && <Villkor value={villkor} disabled={busy || checking} issues={issues} resurser={forutsattningar?.resurser ?? null} forslag={forslag} onChange={andraArbetsvillkor}
         resurserBesked={issues.length ? 'Rätta felen i villkoren för att läsa klasser, grupper, ämnen och lärare från underlaget.' : underlagLas.error ?? 'Läser klasser, grupper, ämnen och lärare från underlaget…'}/>;
   const omrakningsvy = nyttForslag && <Omrakningsgranskning fore={forslag} efter={nyttForslag.forslag} foreKontroll={kontroll} kontroll={nyttForslag.kontroll}
@@ -2107,16 +2268,17 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const visaHuvudvy = forslag && forslag.lessons.length > 0 && !(fonster?.view === 'vecka' && resourceMissing)
     && (!fonster || ['vecka', 'folj', 'samling', 'pass', 'villkor'].includes(fonster.view));
   const arbetsvy = visadVy(vy, villkorsvy !== undefined, samlingsvy !== undefined, foljvy !== undefined);
-  const reviewLesson = granskaMal ? forslag?.lessons.find(l => l.id === granskaMal.lesson) : undefined;
-  const reviewOccurrence = granskaMal?.originalDate && reviewLesson ? hamtaTillfalle({ lesson: reviewLesson.id, originalDate: granskaMal.originalDate }) : undefined;
-  const visaJamfor = !!(forslag && reviewLesson && (!granskaMal?.originalDate || reviewOccurrence));
+  const reviewLesson = visatPassMal ? forslag?.lessons.find(l => l.id === visatPassMal.lesson) : undefined;
+  const reviewOccurrence = visatPassMal?.originalDate && reviewLesson ? hamtaTillfalle({ lesson: reviewLesson.id, originalDate: visatPassMal.originalDate }) : undefined;
+  const visaPasskontext = passvisning?.franGranskning || reviewOccurrence && datumIVyn.has(reviewOccurrence.date) && valdResurs(reviewOccurrence.lesson);
+  const visaJamfor = !!(forslag && reviewLesson && (!visatPassMal?.originalDate || reviewOccurrence));
   const granskaStale = grundAndrad || inaktuelltUnderlag || (forslag !== null && period !== forslag.period) || issues.length > 0;
   const elevkvalitet = kontroll?.elevkvalitet ?? (visaGranska && forslag?.elevkvalitet && base && provadeKey === forslagetsKey
     && forslag.lessons.every((l, i) => l.day === base.lessons[i].day && l.startMin === base.lessons[i].startMin)
     ? forslag.elevkvalitet : undefined);
   const fortsattVy = forslag && fortsatt && <FortsattGranskning search={fortsatt} forslag={forslag} stale={fortsatt.key !== continueInputKey || granskaStale || !fortsattVersion.current || versionAndrad(fortsattVersion.current)} checking={checking} disabled={redigeringStoppad}
     onApply={() => void anvandFortsatt()} onClose={behallNuvarande}/>;
-  const granskaTerm = reviewOccurrence?.term ?? reviewLesson?.term ?? granskatPass?.term ?? viewTerm;
+  const granskaTerm = reviewOccurrence?.term ?? reviewLesson?.term ?? passvisning?.term ?? viewTerm;
   const tomning = !fonster && (kanAngraTomning || spara.draftId && snapshot.placements.length > 0) ? {
     undo: kanAngraTomning, disabled: !tomningTillganglig, onClick: () => void andraTomning(kanAngraTomning ? 'undo' : 'clear'),
   } : undefined;
@@ -2126,15 +2288,15 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     } : undefined}
     tomning={tomning} tomningsknapp={tomningsknapp} tomningsfel={tomningsfel}/>;
   if (fonster && !synk.live) return <section className="valplan-workspace schema-workspace"><FonsterList synk={synk} title={fonsterVyNamn[fonster.view]}/><p className="empty-state">Väntar på huvudfönstret. Inga ändringar kan göras innan kontakten är tillbaka.</p></section>;
-  return <section className="valplan-workspace schema-workspace" data-granska-pass={visaSchema && granskaMal ? '' : undefined}>
-    {!fonster && <Berakningslage oppen={busy && motor !== null && berakningssteg !== 'forbereder'} motor={motor} steg={berakningssteg === 'diagnos' ? 'diagnos' : 'solve'} solveTimeMs={solveTimeMs}
-      onAvbryt={avbrytBerakning} aterFokus={fokusEfterBerakning}/>}
+  return <section className="valplan-workspace schema-workspace" data-granska-pass={visaSchema && visaPasskontext ? '' : undefined}>
+    {!fonster && <Berakningslage oppen={motorlageOppet} motor={motor} steg={berakningssteg === 'forbereder' ? 'diagnos' : berakningssteg}
+      solveTimeMs={solveTimeMs} onAvbryt={avbrytBerakning} aterFokus={fokusEfterBerakning}/>}
     {fonster ? <>
       <FonsterList synk={synk} title={fonsterVyNamn[fonster.view]}><FonsterMeny synk={synk} disabled={!forslag} resource={windowResource}/></FonsterList>
       {sparbesked}
     </> : <header className="schema-sidhuvud">
       <div className="schema-huvudrad">
-        <div className="page-heading"><div><h1>Schema<span className="heading-dot">.</span></h1><p>{schoolName ? `${schoolName} · ` : ''}Läsår {planningYearLabel(schoolYear)}</p></div></div>
+        <div className="page-heading"><div><h1 ref={schemarubrik} tabIndex={-1}>Schema<span className="heading-dot">.</span></h1><p>{schoolName ? `${schoolName} · ` : ''}Läsår {planningYearLabel(schoolYear)}</p></div></div>
         <div className="schema-utkastval">
           <label>Schemat gäller<select value={period} disabled={periodbyteStoppat} onChange={e => void bytPeriod(e.target.value as SchemaPeriod)}>
         <option value="lasar">{PERIOD.lasar}</option><option value="ht">{PERIOD.ht}</option><option value="vt">{PERIOD.vt}</option></select></label>
@@ -2161,6 +2323,14 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
             change, undefined, datumPicked.expectedInputKey, fingerprint) } : undefined}
       salScope={placeringsBas()} datedOverrides={datedOverrides} onSessionLost={onSessionLost} key={datumPicked.key} occurrence={datumPicked} forslag={forslag} busy={busy || checking} error={moveError} onSave={change => void andraDatum({ lesson: datumPicked.lesson.id, originalDate: datumPicked.originalDate }, change, undefined, datumPicked.expectedInputKey)} onClose={() => setDatumPicked(null)} onBase={() => oppnaGrundpass(datumPicked.lesson.id)}/>}
     {gemensamt}
+    {!fonster && visaSchema && sparadeNyaProv && <section aria-label="Nationella prov i det sparade schemat" className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-4">
+      <div className="space-y-1">
+        <output className="status-badge success">Schema och nationella prov sparade</output>
+        <p className="schema-note">{sparadeNyaProv.antal} {sparadeNyaProv.antal === 1 ? 'provbokning planerad' : 'provbokningar planerade'}.
+          {' '}{sparadeNyaProv.flyttar > 0 ? `${sparadeNyaProv.flyttar} ${sparadeNyaProv.flyttar === 1 ? 'lektion flyttad' : 'lektioner flyttade'} med ${sparadeNyaProv.minuter} minuters ersatt undervisningstid.` : 'Ingen undervisning behövde flyttas.'}</p>
+      </div>
+      {forstaSparadeProvdag && <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => visaProvdag(forstaSparadeProvdag.id)}>Visa provdagen</Button>}
+    </section>}
     {!fonster && visaSchema && (provBokningar.length > 0 || nationellaProv.readFailed) && <details className="min-w-0 rounded-lg border border-border bg-card p-4">
       <summary className="cursor-pointer font-medium">Bokade nationella prov{provBokningar.length > 0 && <span className="ml-2 status-badge">{provBokningar.length}</span>}</summary>
       {nationellaProv.readFailed && <div className="flex flex-wrap items-center gap-2 pt-3"><p className="schema-note">Provplanen kunde inte läsas.</p><Button type="button" variant="outline" onClick={nationellaProv.onReload}>Läs in provplanen igen</Button></div>}
@@ -2195,7 +2365,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         const lesson = base?.lessons.find(lesson => lesson.id === id);
         return lesson && [lesson.title, names(lesson.classIds, base?.classes ?? [])].filter(Boolean).join(' · ');
       }} onBusy={setChecking} onReadDraft={spara.read} onSessionLost={onSessionLost}/>}
-    {!fonster && visaGranska && (error || moveError || aktuelltProvhinder || !!diagnosAktuell?.findings.length || (!inaktuelltUnderlag && underlagshinder)) && meddelanden}
+    {!fonster && visaGranska && (busy || error || !!diagnosAktuell?.findings.length || aktuelltProvhinder || motor?.avbrutet || moveError || datumHinder || (!inaktuelltUnderlag && underlagshinder)) && meddelanden}
     {!fonster && visaGranska && omrakningsvy}
     {!fonster && visaGranska && aktivitetForslag && <DateradAktivitetsgranskning forslag={aktivitetForslag.result} salar={aktivitetsSalar} ansvariga={aktivitetsAnsvariga}
       error={aktivitetForslag.error} stale={aktivitetForslag.stale || versionAndrad(aktivitetForslag.version)} busy={checking}
@@ -2204,7 +2374,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       <SchemaHistorik ref={historik} key={spara.draftId + '/' + sparstatus.revision}
         request={{ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period, draftId: spara.draftId, expectedRevision: sparstatus.revision }}
         overrides={datedOverrides} disabled={busy || checking || granskarOmrakning} editable={!granskaStale && !redigeringStoppad}
-        onOpen={visaGranskaPass} onCheck={provaTidigareTid} onSessionLost={onSessionLost} onReload={spara.read} />}
+        onOpen={visaPassISchemat} onCheck={provaTidigareTid} onSessionLost={onSessionLost} onReload={spara.read} />}
     {!fonster && visaGranska && <SchemaPublicering key={`${unitId}/${schoolYear}/${period}`} scope={{ unitId, schoolYear, period }} canPublish={personalLookup}
       onPublished={() => historik.current?.refresh()}
       onPreviewPrevious={sparstatus.phase === 'saved' && !sparstatus.dirty && !granskaStale
@@ -2218,7 +2388,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       elevkvalitet={elevkvalitet} senGrans={provade.lateAfterMin} kanProva={!redigeringStoppad && !granskaStale} kanSalsatta={utanSal > 0}
       onProva={(val, knapp) => void fortsattBerakning(val, knapp)} onTjanst={() => diagnosMal({ target: 'tjanst', label: 'Öppna tjänstefördelningen' })}
       onIntent={redigeringStoppad || villkorKey !== provadeKey ? undefined : markeraMedveten}
-      onOpen={visaGranskaPass} onToSchedule={() => valjYta('schema')}
+      onOpen={visaPassISchemat} onToSchedule={() => valjYta('schema')}
       actions={visaGranska && forslag && <div className="space-y-3">
         <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={redigeringStoppad || busy || checking || granskaStale} onClick={() => void kontrolleraGranskning()}>
           {kontroll ? 'Kontrollera igen' : 'Kontrollera schemat'}
@@ -2235,23 +2405,23 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
           onClick={() => visaProvdag(sparadProvdag.id)} aria-label={`Visa sparad provdag för ${provNamn(sparadProvdag)} ${schemaDateText(sparadProvdag.datum)}`}>Visa provdagen</Button>}
       </div>}
       <Provforslag key={nationellaProv.revision ?? 'okand'} request={placementBase?.placements.length && !granskaStale ? { ...placementBase, datedOverrides, dates: [] } : null}
-        disabled={redigeringStoppad || busy || checking} personalLookup={personalLookup} lessons={passMedSal} onSessionLost={onSessionLost}
+        disabled={redigeringStoppad || busy || checking || granskarOmrakning} personalLookup={personalLookup} lessons={passMedSal} onSessionLost={onSessionLost}
         onOpenBooking={provBokningar.length ? visaProvdag : undefined} onApply={personalLookup ? tillampaProvforslag : undefined}
         canApply={sparstatus.phase === 'saved' && !sparstatus.dirty}
         onOpen={(lesson, originalDate) => {
           if (document.activeElement instanceof HTMLElement) provGranskaRetur.current = document.activeElement;
-          visaGranskaPass({ lesson, originalDate });
+          visaPassISchemat({ lesson, originalDate });
         }}/>
     </section>}
-    {!fonster && visaSchema && granskaMal && <>
-      <section className="schema-granska-kontext" aria-label="Pass från granskningen">
-        <Button type="button" variant="ghost" onClick={() => valjYta('granska')}><ArrowLeftIcon aria-hidden="true"/>Tillbaka till granskningen</Button>
+    {!fonster && visaSchema && visatPassMal && visaPasskontext && <>
+      <section className="schema-granska-kontext" aria-label={passvisning?.franGranskning ? 'Pass från granskningen' : 'Visat tillfälle'}>
+        {passvisning?.franGranskning && <Button type="button" variant="ghost" onClick={() => valjYta('granska')}><ArrowLeftIcon aria-hidden="true"/>Tillbaka till granskningen</Button>}
         <div className="min-w-0">
-          <h2 ref={granskaPassRubrik} tabIndex={-1} className="font-semibold">{reviewLesson?.title ?? 'Passet har ändrats'}</h2>
+          <h2 ref={visatPassRubrik} tabIndex={-1} className="font-semibold">{reviewLesson?.title ?? 'Passet har ändrats'}</h2>
           {reviewLesson && <p className="schema-note">{[
             forslag && names(reviewLesson.classIds, forslag.classes),
             reviewOccurrence ? `${schemaDateText(reviewOccurrence.date)} · ${clock(reviewOccurrence.lesson.startMin!)}`
-              : granskaMal.originalDate ? 'Tillfället finns inte längre i utkastet'
+              : visatPassMal.originalDate ? 'Tillfället finns inte längre i utkastet'
                 : reviewLesson.day === null || reviewLesson.startMin === null ? 'Utan tid'
                   : `${TERM[granskaTerm]} · ${DAYS[reviewLesson.day]} ${clock(reviewLesson.startMin)}`,
           ].filter(Boolean).join(' · ')}</p>}
@@ -2277,18 +2447,50 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         <Button type="button" variant="outline" disabled={utkast.undo.length === 0 || busy} onClick={() => void andra({ type: 'undo' })}>{angraText}</Button>
         <Button type="button" variant="outline" disabled={utkast.redo.length === 0 || busy} onClick={() => void andra({ type: 'redo' })}>Gör om</Button></div>
         <output aria-live="polite" className="schema-note">{moved}</output></div>}
-      <ForberedOversikt punkter={forberedPunkter} genomgang={genomgang} disabled={busy} onGenomgang={setGenomgang}/>
-      {berakningsform}
-      <ForutsattningarKort punkter={forberedPunkter} busy={busy || checking || issues.length > 0 || !spara.ready} kontrollera={() => void kontrolleraUnderlag()} taFram={taFramKnapp}
-        provning={forslag ? { typ: 'forslag', status: forslag.status === 'complete' ? 'beräkningen blev klar' : STATUS[forslag.status].text.toLocaleLowerCase('sv'), inaktuellt: grundAndrad || inaktuelltUnderlag } : diagnosAktuell ? { typ: 'kontroll', fynd: diagnosAktuell.findings.length, tid: foreTid } : { typ: 'inte' }}
-        kvalitet={forslag && !inaktuelltUnderlag && forslag.metrics.lessons > 0 ? <div className="space-y-2"><p className="flex flex-wrap gap-2"><Lagesstatus lessons={passMedSal}/></p>
-          {forslag.metrics.placed > 0 && <p>Håltid per vecka: elever {forslag.metrics.studentGapMin} min, lärare {forslag.metrics.teacherGapMin} min.</p>}</div> : null}/>
+      <ForberedOversikt pupilActions={pupilActions} kalla={kallaForbered?.varden.slice(0, 2).join(' · ') ?? 'Läser underlaget…'}
+        kontroll={aktuelltProvhinder ? 'Beräkningen stannade före sparandet.'
+          : diagnosAktuell ? `Underlaget kontrollerat${foreTid ? ` ${foreTid}` : ''} · ${diagnosAktuell.findings.length ? `${diagnosAktuell.findings.length} fynd` : 'inga påvisade hinder'}`
+            : kanOppnaSparatForslag ? 'Ett schemaförslag finns i utkastet.'
+              : inaktuelltUnderlag || harPass ? 'Underlaget har ändrats sedan förslaget togs fram.' : 'Inget schemaförslag är beräknat.'}
+        primar={issues.length ? <Button type="button" onClick={() => oppnaForbered({ omrade: 'regler' })}>Rätta villkoren</Button>
+          : aktuelltProvhinder ? <Button type="button" onClick={() => provhinderRubrik.current?.focus()}>Se vad som stoppade beräkningen</Button>
+            : kanOppnaSparatForslag && !busy ? <Button type="button" onClick={() => valjYta('schema')}><CalendarDaysIcon aria-hidden="true"/>Öppna schemat</Button>
+              : nyttForberedForslag}
+        alternativ={<>
+          <Button type="button" variant="outline" disabled={forberedUpptagen || issues.length > 0} onClick={() => { pupilActions.refresh(); void kontrolleraUnderlag(); }}>Kontrollera underlaget</Button>
+          <Popover open={forberedBerakningsvalOppet} onOpenChange={setForberedBerakningsvalOppet}>
+            <PopoverTrigger render={<Button type="button" variant="ghost"/>}><SlidersHorizontalIcon aria-hidden="true"/>Beräkningsval</PopoverTrigger>
+            <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
+              <PopoverHeader><PopoverTitle>Beräkningsval</PopoverTitle></PopoverHeader>
+              <label className="grid gap-1.5 text-sm font-medium">Räknetid per omgång
+                <select className="min-h-(--control-height) rounded-md border border-input bg-background px-2" value={solveTimeMs} disabled={busy || checking}
+                  onChange={e => setSolveTimeMs(Number(e.target.value) as SchemaSolveTimeMs)}>
+                  {SCHEMA_SOLVE_TIMES.map(ms => <option key={ms} value={ms}>{ms / 1000} sekunder</option>)}
+                </select>
+              </label>
+              {(kanOppnaSparatForslag || aktuelltProvhinder) && <div className="mt-2 space-y-2">
+                <p className="text-sm text-muted-foreground">Ett nytt förslag räknar om passens placeringar.</p>
+                {!busy && nyttForberedForslag}
+              </div>}
+            </PopoverContent>
+          </Popover>
+        </>}
+        uppgifter={forberedUppgifter}
+        genvagar={{
+          salar: villkor.salregister?.salar.length ? forberedSalar.map(rad => ({ ref: rad.ref, namn: [rad.title, rad.grupp].filter(Boolean).join(' · ') })).sort((a, b) => a.namn.localeCompare(b.namn, 'sv')) : [],
+          larartider: (forutsattningar?.resurser.larare ?? []).map(larare => ({ ref: larare.ref, namn: larare.name })).sort((a, b) => a.namn.localeCompare(b.namn, 'sv', { numeric: true })),
+          aktiviteter: forberedBokningar.map(bokning => ({ ref: bokning.id, namn: [bokning.namn, provNamn(bokning), schemaDateText(bokning.datum), clock(bokning.startMin)].join(' · ') })),
+        }}
+        onOppna={oppnaForbered}/>
       {meddelanden}
     </>}
     </fieldset>
-    {visaForbered && <Omrade id="underlag" titel="Underlag">
-        {!!aktuelltProvhinder?.hinder.datumkonflikter?.length && <Provkonflikter conflicts={aktuelltProvhinder.hinder.datumkonflikter} salprov={salprov}
-          onOpenBooking={ref => visaProvunderlag('aktiviteter', ref)}/>}
+    {visaForbered && <ForberedOmradesval grupp={forberedGrupp} onGrupp={grupp => { setForberedGrupp(grupp); setForberedMal(null); }}/>}
+    {visaForbered && <Omrade id="underlag" titel="Underlag" hidden={doljForbered('underlag')} genomgang={omradesgenomgang('underlag')}>
+      {pupilActions.count > 0 && <Button type="button" className="justify-self-start" variant="outline" onClick={event => {
+        const panel = event.currentTarget.closest('.schema-workspace')?.querySelector<HTMLElement>('[data-preparation-actions]');
+        panel?.scrollIntoView({ block: 'center' }); panel?.focus({ preventScroll: true });
+      }}>Visa uppgifter om deltagare ({pupilActions.count})</Button>}
         <div className="rounded-lg border border-border bg-card p-4 space-y-3" data-underlag={forutsattningar ? 'last' : underlagLas.error ? 'fel' : 'laser'}>
           {underlagLas.error && <div className="flex flex-wrap items-center gap-3"><output>{underlagLas.error}</output><Button type="button" variant="outline" onClick={underlagLas.reload}>Läs underlaget igen</Button></div>}
           {!forutsattningar && !underlagLas.error && <output className="schema-note">{issues.length ? 'Underlaget läses när felen i villkoren är rättade.' : 'Läser underlaget…'}</output>}
@@ -2298,31 +2500,37 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
           </>}
         </div>
         {forslag && !inaktuelltUnderlag && <Underlag forslag={forslag}/>}
+        {!!aktuelltProvhinder?.hinder.datumkonflikter?.length && <Provkonflikter conflicts={aktuelltProvhinder.hinder.datumkonflikter} salprov={salprov}
+          onOpenBooking={ref => {
+            valjYta('forbered');
+            oppnaForbered({ omrade: 'aktiviteter', ref });
+          }}/>}
     </Omrade>}
     <fieldset className="contents" disabled={redigeringStoppad}>
     {visaForbered && <>
-      <Omrade id="lektioner" titel="Lektioner och block">
+      <Omrade id="lektioner" titel="Lektioner och block" hidden={doljForbered('lektioner')} genomgang={omradesgenomgang('lektioner')}>
         {forutsattningar && forutsattningar.fordelning.length > 0 ? <details className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer font-medium">Antal lektioner per undervisning</summary><Fordelning forslag={forutsattningar} villkor={villkor} kontroll={forslag && !inaktuelltUnderlag ? kontroll : null} disabled={busy || checking} onChange={andraArbetsvillkor}/></details>
           : <p className="empty-state">Undervisningarna visas när underlaget är läst.</p>}
         <Samtidighetsblock villkor={villkor} kalla={forutsattningar} disabled={busy || checking} onChange={andraArbetsvillkor}/>
       </Omrade>
-      <Omrade id="salar" titel="Salar">
+      <Omrade id="salar" titel="Salar" hidden={doljForbered('salar')} genomgang={omradesgenomgang('salar')}>
       {!fonster && <Salar villkor={villkor} kalla={forutsattningar} disabled={busy || checking} onChange={andraArbetsvillkor} skola={skolsalar}
+        mal={forberedMal?.omrade === 'salar' ? valtForberedObjekt : null}
         besked={issues.length ? 'Rätta felen i villkoren för att läsa undervisningarna från underlaget.' : underlagLas.error ?? 'Läser undervisningarna från underlaget…'}/>}
       {!fonster && !!villkor.salregister?.salar.length && forutsattningar &&
         <SalAnvandning source={forutsattningar} register={villkor.salregister} rules={villkor} schedule={granskaStale ? null : forslag}
           dates={datedOverrides} activities={datedActivities} exams={bokadeProvdagar}
           examsReady={!nationellaProv.readFailed && !nationellaProv.needsReload && (!personalLookup || !nationellaProv.reading)} disabled={busy || checking || redigeringStoppad}
-          onOpen={key => { visaGranskaPass(key); valjDatum(key); }}/>}
+          onNeed={ref => oppnaForbered({ omrade: 'salar', ref })} onOpen={key => { visaPassISchemat(key); valjDatum(key); }}/>}
       </Omrade>
-      <Omrade id="larartider" titel="Lärartider och fasta tider">
-        <p className="schema-note">Spärrad och tillåten tid och längsta dag per lärare anges i tabellen under fliken Lärare. En lärare utan tidsvillkor räknas som tillgänglig hela skoldagen.</p>
-        {forutsattningar ? <details className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer font-medium">Villkor i tabell</summary>
-          <Villkorstabell villkor={villkor} setVillkor={setTabellVillkor} dispatch={dispatch} forslag={forutsattningar} kontroll={forslag && !inaktuelltUnderlag ? kontroll : null} disabled={busy || checking} mal={villkorMal}/></details>
+      <Omrade id="larartider" titel="Lärartider och fasta tider" hidden={doljForbered('larartider')} genomgang={omradesgenomgang('larartider')}>
+        {forutsattningar ? <details open={larartabellOppet} onToggle={e => setLarartabellOppet(e.currentTarget.open)} className="rounded-lg border border-border bg-card p-3"><summary className="cursor-pointer font-medium">Villkor i tabell</summary>
+          <Villkorstabell villkor={villkor} setVillkor={setTabellVillkor} dispatch={dispatch} forslag={forutsattningar} kontroll={forslag && !inaktuelltUnderlag ? kontroll : null} disabled={busy || checking} mal={larartidsmal}/></details>
           : <p className="empty-state">Lärarna visas när underlaget är läst.</p>}
       </Omrade>
-      <Omrade id="aktiviteter" titel="Aktiviteter och nationella prov">
+      <Omrade id="aktiviteter" titel="Aktiviteter och nationella prov" hidden={doljForbered('aktiviteter')} genomgang={omradesgenomgang('aktiviteter')}>
         {provunderlag?.gallerGymnasiet === false ? <p className="schema-note">Provplanen gäller gymnasieskolan.</p> : <NationellaProv schoolYear={schoolYear} forslag={forutsattningar} document={nationellaProv.document}
+          mal={forberedMal?.omrade === 'aktiviteter' ? valtForberedObjekt : null}
           deltagare={provunderlag?.deltagare ?? []} salar={provunderlag?.salar ?? []} vakter={provunderlag?.vakter ?? []} bokningsfel={provbokningsfel}
           skoldagar={provunderlag?.skoldagar} reading={nationellaProv.reading} saving={nationellaProv.saving} disabled={nationellaProv.readFailed}
           error={nationellaProv.error} onSave={nationellaProv.onSave} onReload={nationellaProv.onReload}/>}
@@ -2478,14 +2686,14 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       </section>
     </>}
     {/* Villkoren ligger på samma plats i båda ytorna, så att dess öppna läge och pågående val finns kvar när ytan byts. */}
-    {!fonster && !visaGranska && <section id={visaForbered ? forberedAnkare('regler') : undefined} aria-labelledby={visaForbered ? `${forberedAnkare('regler')}-rubrik` : undefined} className={visaForbered ? 'space-y-3 scroll-mt-4' : 'contents'} data-omrade={visaForbered ? 'regler' : undefined}>
+    {!fonster && !visaGranska && <section id={visaForbered ? forberedAnkare('regler') : undefined} aria-labelledby={visaForbered ? `${forberedAnkare('regler')}-rubrik` : undefined} className={visaForbered ? 'space-y-3 scroll-mt-20' : 'contents'} data-omrade={visaForbered ? 'regler' : undefined} hidden={visaForbered && doljForbered('regler')}>
       {visaForbered && <div className="section-heading"><h2 id={`${forberedAnkare('regler')}-rubrik`} tabIndex={-1}>Regler och önskemål</h2></div>}
+      {visaForbered && omradesgenomgang('regler')}
       {villkorsform}
     </section>}
     {visaForbered && <>
-      <Omrade id="mal" titel="Mål för schemat">
-        <div className="rounded-lg border border-border bg-card p-4 space-y-2">{forberedPunkter.find(p => p.id === 'mal')!.varden.map(text => <p key={text}>{text}.</p>)}
-          <p className="schema-note">{forberedPunkter.find(p => p.id === 'mal')!.kontroll.join(' ')} Klockslaget för sena pass ändras under Regler och önskemål.</p></div>
+      <Omrade id="mal" titel="Mål för schemat" hidden={doljForbered('mal')} genomgang={omradesgenomgang('mal')}>
+        <p className="schema-note">Klockslaget för sena pass ändras under Regler och önskemål.</p>
       </Omrade>
     </>}
     </fieldset>

@@ -342,6 +342,8 @@ export type SchemaForslag = {
   fingerprint: string; grundFingerprint: string; startGridMin: number;
   time: { source: SchemaTime['source']; version: number | null; status: string | null; current: boolean; schoolDays: number; weeks: number;
     terms: { term: SchemaTerm; schoolDays: number }[]; weekLabels: string[]; calendar?: SchemaDatedCalendar | null };
+  /** Tillgängligt vid en ny underlagsläsning. Ska inte användas som medlemsregister. */
+  participants?: { emptyClasses: string[]; emptyGroups: { id: string; blockId: string | null }[]; teachingRefs: { classIds: string[]; ref: string }[] };
   members: { pupils: number; groupsWithoutMembers: string[]; classesWithoutPupils: string[]; withoutChoice: { title: string; count: number }[];
     svenskaPrognoser?: { title: string; forecast: number; known: number }[] };
   teachings: SchemaForslagTeaching[]; trims: SchemaTrim[];

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { TaskContext } from './task-dialog';
 import ProtectedValplaner from './protected-valplaner';
 import ProtectedStudyGroups from './protected-study-groups';
 import SchemaWorkspace from './schema-workspace';
@@ -776,11 +777,11 @@ function ProtectedShell() {
 
   // Tjänstefördelning och Bemanning delar planeringsvalets skola och läsår utan att skriva dem i adressen.
   function tjanstPlanning(): Partial<TjanstPlanningSelection> | null {
-    if (view === 'tjanst' || view === 'undervisningsgrupper') {
+    if (view === 'tjanst' || view === 'undervisningsgrupper' || view === 'schema') {
       const query = new URLSearchParams(window.location.search);
       const unitId = query.get('planeringsskola'), schoolYear = query.get('planeringslasar');
       if (unitId && schoolYear && (view === 'tjanst' && query.get('tjpanel') === 'publicering'
-        || query.get('vy') === view && query.get('fran') === 'schemakontroll')) {
+        || query.get('vy') === view && query.get('fran') === (view === 'schema' ? 'studieplan' : 'schemakontroll'))) {
         // Planeringsvalet kontrollerar skolan mot behöriga skolor och läsåret mot tillåtna år.
         return { unitId, schoolYear: Number(schoolYear) };
       }
@@ -901,6 +902,7 @@ function ProtectedShell() {
           <main id="workspace" className="workspace"><section className="admin-empty"><h1>Välj uppdrag</h1>{session.assignmentGroups.valid.length === 0 ? <><p>Du har inga uppdrag som gäller idag.</p><p><Link href="/val">Öppna dina elevval eller VH-bekräftelser</Link></p><Button variant="outline" onClick={() => void logout()}>Logga ut</Button></> : <p>Välj ett giltigt uppdrag i sidhuvudet för att öppna arbetsytan.</p>}</section></main>
         ) : (
           <main id="workspace" className="workspace protected-workspace" key={contextKey}>
+            <TaskContext.Provider value={{ context: session.context!, epoch: session.epoch, scopeKey: contextKey, today: session.today, setup: registerSetup, onSessionLost: clearSession }}>
             {view === 'start' && PLANNING_FUNCTIONS.includes(session.context!.function) && <WorkspaceStart context={session.context!} onNavigate={navigate} onOverview={navigateOverview} onDecision={openDecision}/>}
             {navigationNotice && <output data-testid="planning-navigation-notice" className="validation-warning">{navigationNotice}</output>}
             {stepUpWithoutOtp && <output role="alert" className="validation-warning">Verifieringen gav inget bevis med engångskod eftersom ditt konto saknar registrerad engångskod hos inloggningstjänsten. Du kan fortsätta arbeta, men åtgärder som kräver engångskod går inte att göra. Kontakta den som administrerar din inloggning.</output>}
@@ -969,6 +971,7 @@ function ProtectedShell() {
               onChange={rememberTjanstPlanning} onSessionLost={clearSession}>{selection => <BemanningWorkspace context={session.context!} epoch={session.epoch}
                 schoolYear={selection.schoolYear} onSessionLost={clearSession}/>}</TjanstPlanningArea>}
             {view === 'stangt' && <section className="admin-empty"><h1>Stängt i denna fas</h1><p>Öppnas när mandat och elevregister är verifierade (fas 3–4).</p></section>}
+            </TaskContext.Provider>
           </main>
         )}
       </div>

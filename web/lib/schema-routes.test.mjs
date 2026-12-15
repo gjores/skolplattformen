@@ -263,6 +263,8 @@ test('underlaget före första förslaget läses efter auditen utan något motor
   assert.equal(response.status, 200); const data = await response.json();
   const { parseSchemaUnderlagslasning } = await import('./schema-underlagslasning.ts');
   const forslag = parseSchemaUnderlagslasning(data, input);
+  assert.deepEqual(forslag.participants.teachingRefs[0].classIds, [id(10)]);
+  assert.throws(() => parseSchemaUnderlagslasning({ ...data, forslag: { ...forslag, participants: { ...forslag.participants, emptyClasses: [id(99)] } } }, input));
   assert.equal(data.beraknat, false); assert.ok(forslag.lessons.length > 0); assert.ok(forslag.lessons.every(l => l.day === null && l.roomId === null));
   assert.ok(forslag.resurser.klass.length > 0); assert.ok(forslag.fordelning.length > 0);
   assert.equal(state.solves.length + state.validations.length + state.diagnoses.length + state.suggests.length, 0);

@@ -50,7 +50,7 @@ export type SchemaBasis = { members: SchemaMembers | null; time: SchemaTime; /**
   ansvarsUppdrag?: { ref: string; startsOn: string; endsOn: string | null }[];
   /** Skolans salregister ur tabellen (05.2-SM-UXF-23); `null` när skolan inte har något. Saknas fältet har registret inte lästs, och utkastets villkor används som de är. */
   skolsalar?: import('./skolsalar.ts').SchemaSkolsalar | null };
-export type SchemaUnderlag = { /** Intern koppling från stabil gruppidentitet till körningens löpnummer. Skickas inte till motorn. */ groupRefs: Record<string, string>;
+export type SchemaUnderlag = { participants?: SchemaForslag['participants']; /** Intern koppling från stabil gruppidentitet till körningens löpnummer. Skickas inte till motorn. */ groupRefs: Record<string, string>;
   elevresurser: SchemaElevresurs[];
   /** Verkliga personalreferenser från den behöriga läsningen. Ingår aldrig i problem eller motorpayload. */ teacherRefs: Record<string, string>;
   annual?: { labels: SchemaLabels };
@@ -391,10 +391,11 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
       gruppStorlekar.set(g, (gruppStorlekar.get(g) ?? 0) + s.size);
     }
   }
-  const classesWithoutPupils: string[] = [];
+  const classesWithoutPupils: string[] = [], emptyClasses: string[] = [];
+  const teachingRefs: { classIds: string[]; ref: string }[] = [];
   for (const c of plan.classes) {
     // Klass utan elever i registret: ett antaget kluster, så att klassens pass ändå inte läggs samtidigt.
-    if (!classClusters.get(c.classId)!.length) { const id = cluster(d.classSize, c.name); antagna.add(id); classClusters.get(c.classId)!.push(id); classesWithoutPupils.push(c.name); }
+    if (!classClusters.get(c.classId)!.length) { const id = cluster(d.classSize, c.name); antagna.add(id); classClusters.get(c.classId)!.push(id); classesWithoutPupils.push(c.name); emptyClasses.push(c.classId); }
   }
   for (const { classId, groupIds } of schemaSvenskaPrognosKluster(planGroups, new Set(classNo.keys()))) {
     const id = cluster(1, `Elevprognos för ${className.get(classId)}`);
@@ -454,6 +455,7 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
     const antal = undervisningensAntal(t.ref, t.title, names, v.fordelning ?? [], shared, new Map([...className, ...planGroups.map(g => [g.groupId, g.name] as const)]));
     const displayTerms = info.filter(x => x.minutes > 0), annualNeed = arsbehov(info.map(x => x.minutes)), annualMax = arstak(annualNeed);
     const displayNeed = arsandelar(displayTerms.map(x => x.minutes), annualNeed), displayMax = arsandelar(displayTerms.map(x => x.minutes), annualMax);
+    teachingRefs.push({ ref: t.ref, classIds: classes });
     fordelning.push({ ref: t.ref, title: t.title, classes: names, typ: t.typ, antal: v.fordelning?.find(value => value.ref === t.ref)?.antal ?? null,
       terms: displayTerms.map((x, i) => ({ term: x.term, needMin: annual ? displayNeed[i] : Math.ceil(x.minutes - 1e-9), plannedMin: 0, antalPass: 0 })),
       begransning: t.typ === 'block' ? 'Alternativen saknar kända elevmedlemskap och har ett gemensamt lektionsmönster. Välj antal för hela blocket; separata gruppmönster kräver egna medlemsunderlag.'
@@ -676,7 +678,8 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
   // Egna samtidighetsblock (05.2-SM-UXF-51): bara block utan hinder blir motorns kopplingar. Kopplingarna ingår i grundens fingeravtryck.
   const blockResultat = schemaBlock(v.block, problem, labels);
   if (blockResultat.links.length) problem.links = [...(problem.links ?? []), ...blockResultat.links];
-  const groupsWithoutMembers = planGroups.filter(g => !gruppStorlekar.has(g.groupId) && !prognoser.has(g.groupId)).map(g => g.name);
+  const emptyGroups = planGroups.filter(g => !gruppStorlekar.has(g.groupId) && !prognoser.has(g.groupId));
+  const groupsWithoutMembers = emptyGroups.map(g => g.name);
   const svenskaPrognoser = planGroups.flatMap(g => {
     const forecast = prognoser.get(g.groupId);
     return forecast === undefined ? [] : [{ title: g.name, forecast, known: gruppStorlekar.get(g.groupId) ?? 0 }];
@@ -710,6 +713,7 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
   return { groupRefs: Object.fromEntries(nodes), elevresurser, teacherRefs: Object.fromEntries([...teacherNo].map(([ref, id]) => [id, ref])),
     ...(annualContext ? { annual: annualContext } : {}),
     period: request.period, terms: annual ? visibleTerms : terms, villkor: v, problem, labels, omitted, time,
+    participants: { emptyClasses, emptyGroups: emptyGroups.map(g => ({ id: g.groupId, blockId: g.blockId })), teachingRefs },
     members: { pupils, groupsWithoutMembers, classesWithoutPupils, withoutChoice, ...(svenskaPrognoser.length && { svenskaPrognoser }) }, fingerprint: schemaFingerprint(problem, labels),
     grundFingerprint, resurser, egnaUtanTraff: v.egna.flatMap((_, i) => hit.has(i) ? [] : [i]), fordelning, block: blockResultat.status };
 }

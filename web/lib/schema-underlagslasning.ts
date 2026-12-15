@@ -13,7 +13,7 @@ export function schemaUnderlagslasning(plan: TjanstPlanRead, request: SchemaFors
   const ids = underlag.problem.lessons.map(l => l.id);
   const olost: SchemaSolution = { status: ids.length ? 'cancelled' : 'input_missing', placements: [], unplaced: ids, diagnoses: [], metrics: { studentGapMin: 0, teacherGapMin: 0 }, elapsedMs: 0 };
   const { locks: _locks, ...utanLas } = request;
-  return { contractVersion: SCHEMA_CONTRACT_VERSION, beraknat: false, forslag: schemaForslag(plan, utanLas, underlag, olost) };
+  return { contractVersion: SCHEMA_CONTRACT_VERSION, beraknat: false, forslag: { ...schemaForslag(plan, utanLas, underlag, olost), participants: underlag.participants } };
 }
 
 /** Klientens tolkning. Ett svar med lagda pass eller annan märkning är inte en underlagsläsning och nekas. */
@@ -24,5 +24,13 @@ export function parseSchemaUnderlagslasning(value: unknown, expected: SchemaFors
   const { locks: _locks, ...utanLas } = expected;
   const forslag = parseSchemaForslag(r.forslag, utanLas);
   if (forslag.metrics.placed !== 0 || forslag.lessons.some(l => l.day !== null || l.startMin !== null || l.roomId !== null) || forslag.locks?.length) throw new SchemaContractError();
+  const p = forslag.participants;
+  if (p) {
+    const classes = new Set(forslag.resurser.klass.map(c => c.ref)), groups = new Set(forslag.resurser.grupp.map(g => g.ref));
+    const refs = new Set(forslag.fordelning.map(row => row.ref));
+    if (!Array.isArray(p.emptyClasses) || !Array.isArray(p.emptyGroups) || !Array.isArray(p.teachingRefs)
+      || p.emptyClasses.some(id => !classes.has(id)) || p.emptyGroups.some(g => !g || !groups.has(g.id) || (g.blockId !== null && typeof g.blockId !== 'string'))
+      || p.teachingRefs.some(t => !t || !refs.has(t.ref) || !Array.isArray(t.classIds) || t.classIds.some(id => !classes.has(id)))) throw new SchemaContractError();
+  }
   return forslag;
 }
