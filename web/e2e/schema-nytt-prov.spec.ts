@@ -279,6 +279,57 @@ for (const yta of ['Förbered', 'Lägg schema'] as const) test(`${yta} med inakt
   expect(server.drafts.get(key)).toEqual(state.draft);
 });
 
+for (const stale of [true, false]) test(`Godkänd kontroll av ${stale ? 'inaktuellt' : 'aktuellt'} schema rensar gamla provfel även efter byte av arbetsyta`, async ({ page, schemaDraftServer: server }) => {
+  const state = await setup(page, server, 'omplanering', stale ? 'Lägg schema' : undefined);
+  const { draft } = state;
+  const warning = page.getByRole('heading', { name: 'Provplaneringen behöver ses över', exact: true });
+  const conflicts = page.getByRole('button', { name: 'Visa krockarna i förslaget', exact: true });
+  await expect(warning).toBeVisible();
+  await expect(conflicts).toBeEnabled();
+  let checks = 0;
+  await page.route('**/api/schema/utkast/aktualisera', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ ...scope, draftId: draft.id, expectedRevision: draft.revision,
+      contentHash: draft.contentHash, repair: true, action: 'preview' });
+    checks++;
+    const blockers = !stale && checks === 1 ? [{ date: targetDate, title: kursrad, reason: 'Provsalen saknar platser.',
+      action: 'Kontrollera salens kapacitet.', lessonIds: [lessonId] }] : [];
+    return route.fulfill({ headers, json: { ...scope, ready: true, draftId: draft.id, revision: draft.revision, contentHash: draft.contentHash,
+      repair: { unchanged: draft.placements.length, moves: draft.datedOverrides.length, locks: 0, exams: state.bokningar.length,
+        changes: [], blockers, reviewHash: stale ? 'sha256:' + 'a'.repeat(64) : null, ...(!stale && !blockers.length && { current: true }) } } });
+  });
+  await page.getByRole('button', { name: 'Kontrollera och anpassa schemat', exact: true }).click();
+  if (!stale) {
+    const blocked = page.getByRole('region', { name: 'Schemat behöver åtgärdas' });
+    await expect(blocked).toContainText('Provsalen saknar platser.');
+    await expect(warning).toBeVisible();
+    await expect(blocked.getByRole('button', { name: /Spara/u })).toHaveCount(0);
+    await blocked.getByRole('button', { name: 'Kontrollera anpassningen igen' }).click();
+  }
+  const review = page.getByRole('region', { name: stale ? 'Granska anpassningen' : 'Schemat är aktuellt', exact: true });
+  await expect(review).toContainText(stale ? 'Klar att spara' : 'Inga hinder');
+  await expect(warning).toHaveCount(0);
+  await expect(conflicts).toHaveCount(0);
+  await expect(page.getByText('Provsalen saknar platser.')).toHaveCount(0);
+  await review.getByRole('button', { name: stale ? 'Avbryt' : 'Stäng', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  const tabs = page.getByRole('navigation', { name: 'Arbetsytor', exact: true });
+  for (const name of ['Förbered', 'Lägg schema', 'Granska']) {
+    await tabs.getByRole('button', { name, exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(conflicts).toHaveCount(0);
+  }
+  // Ett nytt misslyckat försök ska fortfarande visa sitt eget hinder.
+  await page.getByRole('button', { name: stale ? 'Ta fram nytt förslag från grunden' : 'Räkna om schemat', exact: true }).click();
+  await expect(warning).toBeVisible();
+  await expect(conflicts).toBeEnabled();
+  expect(checks).toBe(stale ? 1 : 2);
+  expect(state.antalBerakningar()).toBe(2);
+  expect(state.combinedSaves).toHaveLength(0);
+  expect(state.separateExamSaves).toHaveLength(0);
+  expect(server.saves).toHaveLength(0);
+  expect(server.drafts.get(key)).toEqual(draft);
+});
+
 const omvalsKnapp = (page: Page) => page.getByRole('button', { name: 'Planera om valda prov…', exact: true });
 const omvalsDialog = (page: Page) => page.getByRole('dialog', { name: 'Planera om prov', exact: true });
 const granskaResurser = (page: Page) => omvalsDialog(page).getByRole('button', { name: 'Granska nya salar och provvakter', exact: true });

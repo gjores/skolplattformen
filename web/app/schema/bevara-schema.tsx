@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { parseSchemaDraftRefreshPreviewReply, verifySchemaDraftRefreshReply, type SchemaDraftRefreshRequest, type SchemaRepairReview, type SchemaDraftScope } from '@/lib/schema-draft-contract.ts';
 import { api, ApiError } from '@/lib/server-client.ts';
@@ -75,10 +75,10 @@ function Anpassning({ repair, action }: { repair: SchemaRepairReview; action: Ac
   </>;
 }
 
-export function BevaraSchema({ ref, scope, target, saved, visible, disabled, headingRef, triggerRef, lessonTitle, action, onBusy, onReadDraft, onSessionLost }: {
+export function BevaraSchema({ ref, scope, target, saved, visible, disabled, headingRef, triggerRef, lessonTitle, action, onApproved, onBusy, onReadDraft, onSessionLost }: {
   scope: SchemaDraftScope; target: Target | null; saved: { revision: number; id: string; hash: string } | null; visible: boolean; disabled: boolean;
   ref?: Ref<BevaraSchemaHandle>; headingRef: RefObject<HTMLHeadingElement | null>; triggerRef: RefObject<HTMLButtonElement | null>; action: Action;
-  lessonTitle: (id: string) => string | undefined; onBusy: (busy: boolean) => void; onReadDraft: () => void; onSessionLost: () => void;
+  lessonTitle: (id: string) => string | undefined; onApproved: () => void; onBusy: (busy: boolean) => void; onReadDraft: () => void; onSessionLost: () => void;
 }) {
   const heading = useId();
   const [ready, setReady] = useState<Review | null>(null);
@@ -100,6 +100,11 @@ export function BevaraSchema({ ref, scope, target, saved, visible, disabled, hea
   const repair = !!(target?.repair || pending?.repair || done?.repair);
   const current = reviewed?.repair?.current;
   const compact = !!saved && repair;
+
+  // Bara ett godkänt svar för samma utkast och revision ersätter förra beräkningens besked.
+  useLayoutEffect(() => {
+    if (reviewed && (current || !blocked)) onApproved();
+  }, [reviewed, current, blocked, onApproved]);
 
   useEffect(() => {
     if (!visible || !reviewed && !done && !running && !failure) return;

@@ -344,6 +344,14 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const avbrytbarBerakning = useRef<AbortController | null>(null);
   const [provhinder, setProvhinder] = useState<{ nyckel: string; provrevision: number | null; request: SchemaForslagRequest; solveTimeMs: SchemaSolveTimeMs; hinder: SchemaNyttProvHinder; salgrund?: SalprovGrund } | null>(null);
   const provhinderRubrik = useRef<HTMLHeadingElement>(null);
+  const rensaTidigareBerakning = useCallback(() => {
+    setProvhinder(null);
+    setProvkvitto(null);
+    setError(null);
+    setMotor(null);
+    setFore(null);
+    setForeTid(null);
+  }, []);
   const passRubrik = useRef<HTMLHeadingElement | null>(null);
   /** Passet att lägga fokus på: knappen i veckan, eller radens aktiva cell i passtabellen. */
   const passElement = useCallback((id: string): HTMLElement | null => {
@@ -2420,7 +2428,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       lessonTitle={id => {
         const lesson = base?.lessons.find(lesson => lesson.id === id);
         return lesson && [lesson.title, names(lesson.classIds, base?.classes ?? [])].filter(Boolean).join(' · ');
-      }} onBusy={setChecking} onReadDraft={spara.read} onSessionLost={onSessionLost}/>}
+      }} onApproved={rensaTidigareBerakning} onBusy={setChecking} onReadDraft={spara.read} onSessionLost={onSessionLost}/>}
     {!fonster && visaGranska && (provkvitto || busy || error || !!diagnosAktuell?.findings.length || aktuelltProvhinder || motor?.avbrutet || moveError || datumHinder || (!inaktuelltUnderlag && underlagshinder)) && meddelanden}
     {!fonster && visaGranska && omrakningsvy}
     {!fonster && visaGranska && aktivitetForslag && <DateradAktivitetsgranskning forslag={aktivitetForslag.result} salar={aktivitetsSalar} ansvariga={aktivitetsAnsvariga}
