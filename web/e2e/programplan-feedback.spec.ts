@@ -2,11 +2,12 @@
 import {test,expect,type Page} from '@playwright/test';
 import artifact from '../lib/programplan-catalog.generated.json' with {type:'json'};
 import {parseProgramplanCatalog} from '../lib/programplan-catalog';
+import type {ProgramplanEducationCreateRequest} from '../lib/programplan-education-contract';
 const catalog=parseProgramplanCatalog(artifact),program=catalog.programs.find(p=>p.code==='BF25')!;
 const unit={id:'77101400-0000-4000-8000-000000000002',name:'Syntetisk provskola'};
 const codes=new Set([...program.foundation,...program.programmeSpecific,...program.orientations.flatMap(o=>o.subjects),...program.specialization].filter(s=>s.subjectVersion!==null).map(s=>s.code));
 async function open(page:Page){
- const writes:Record<string,any>[]=[],unexpected:string[]=[],errors:string[]=[];
+ const writes:ProgramplanEducationCreateRequest[]=[],unexpected:string[]=[],errors:string[]=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.clock.setFixedTime(new Date('2026-10-31T10:00:00Z'));
  await page.route('**/api/**',async route=>{
@@ -27,6 +28,27 @@ async function open(page:Page){
  return {writes,unexpected,errors};
 }
 async function details(page:Page){await page.getByLabel('Utbildningens namn',{exact:true}).fill('Syntetiskt BF');await page.getByLabel('Elevkull',{exact:true}).fill('2027–2030');await page.getByLabel('Utbildningens exakta startdatum',{exact:true}).fill('2027-08-20');}
+test('Fördela poäng för en ofullständig nivå flyttar fokus utan att ändra fördelningen', async ({page}) => {
+  const mock = await open(page);
+  const board = page.locator('#pp-new-board');
+  const row = board.locator('tr[data-row-key]').nth(2);
+  const cell = row.locator('input[data-term]:visible').first();
+  await cell.fill('10');
+  await cell.press('Enter');
+  const level = (await cell.getAttribute('aria-label'))!.split(', ')[0];
+  const points = () => board.locator('input[data-term]').evaluateAll(inputs =>
+    inputs.map(input => [(input as HTMLInputElement).dataset.row, (input as HTMLInputElement).dataset.term, (input as HTMLInputElement).value]));
+  const before = await points();
+  await board.getByText(/^Visa nivåer som saknar poäng/).click();
+  await board.getByRole('button', {name:'Fördela poäng för ' + level, exact:true}).click();
+  await expect(cell).toBeFocused();
+  await expect(cell).toBeInViewport();
+  await expect(cell).toHaveValue('10');
+  expect(await points()).toEqual(before);
+  expect(mock.writes).toEqual([]);
+  expect(mock.unexpected).toEqual([]);
+  expect(mock.errors).toEqual([]);
+});
 test('Granska visar synliga, rättningsbara fältfel och bevarar arbetet',async({page},info)=>{
  const mock=await open(page);
  expect(await page.locator('#pp-new-board').evaluate(e=>e.getBoundingClientRect().height)).toBeGreaterThan(600);

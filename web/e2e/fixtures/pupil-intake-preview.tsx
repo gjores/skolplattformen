@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TaskContext } from '../../app/task-dialog';
+import { StartActions } from '../../app/start-actions';
 import PupilIntakeWorkspace from '../../app/pupil-intake-workspace';
 import { UnsavedChangesProvider, useHasUnsaved } from '../../lib/unsaved-changes';
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
@@ -19,7 +21,10 @@ const props = { context: { assignmentId: id(20), membershipId: id(21), customerI
 function Example() {
   const [open, setOpen] = useState(true);
   const blocked = useHasUnsaved('navigation-block:');
-  if (query.get('vy') === 'elevmottagande') return <PupilIntakeWorkspace {...props} onRegister={() => {}} />;
+  if (query.get('vy') === 'start') return <TaskContext.Provider value={{ ...props, scopeKey: 'example', today: '2026-12-14' }}><StartActions identityKey={null}/></TaskContext.Provider>;
+  if (query.get('vy') === 'elevmottagande') return <TaskContext.Provider value={{ ...props, today: '2026-12-14', scopeKey: 'test' }}>
+    <PupilIntakeWorkspace {...props} onRegister={() => {}} />
+  </TaskContext.Provider>;
   if (!open) return <p>Åter i Förbered</p>;
   return <Dialog open onOpenChange={visible => { if (!visible && !blocked) setOpen(false); }}>
     <DialogContent className="max-h-[92dvh] min-w-0 overflow-y-auto sm:max-w-5xl" showCloseButton={false}>

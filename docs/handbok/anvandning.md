@@ -55,7 +55,7 @@ En skyddad elev visas utan särskild skyddsbehörighet bara med anonymt visnings
 Öppna **Elevmottagande** under **Elever**. Välj skola, kull och läsår. **Visa klass för** anger vilken dag klassuppgiften gäller. En redan bokad klass visas med sitt startdatum. Första klassfördelningen gäller elever som redan har en skolplacering på ett nationellt Gy25-program.
 
 1. Markera elever eller öppna **Fördela elever** från listan. Rektor och skoladministratör kan spara den första klasstillhörigheten inom sitt skoluppdrag. Välj gemensam klass och startdatum, föreslå jämn fördelning och gör undantag för en enskild elev. Granska vilka elever som omfattas och spara klasstillhörigheterna. Senare klassbyten hanteras i det ordinarie klassflödet enligt elevregistrets uppdrag.
-2. Kontrollera **Klasser och timplan**. **Koppla timplan för** öppnar den ordinarie klasskopplingen för rätt klass. Kontrollera läsåret och granska kopplingen innan du sparar. Återgå till mottagandet för att läsa om klassens status.
+2. Kontrollera **Klasser och timplan**. **Koppla timplan för** öppnar den ordinarie klasskopplingen för rätt klass. Saknas en fastställd timplan kan du välja **Öppna utbildningens timplaner**. När du går tillbaka läses de tillgängliga versionerna om. Kontrollera läsåret och granska kopplingen innan du sparar. Du kan fortsätta fördela elever och skapa studieplansutkast medan timplanen förbereds.
 3. Öppna en elev för att bekräfta **Svenskämne**. Välj **Bekräfta svenskämne för flera** när samma val redan är känt för flera markerade elever. Läs namnen innan du sparar. Rektor kan bekräfta målgruppsbedömningen för svenska som andraspråk för den enskilda eleven. Gruppens ämne kan visas som ett förslag eller som en avvikelse att kontrollera.
 4. Markera de elever som ska omfattas och välj **Granska studieplansutkast**. Listan visar kompletta, ofullständiga och befintliga planer. Utkast kan sparas medan någon uppgift eller klassens timplan behöver följas upp. Öppna elevens studieplan från kvittot. Om svenskämnet har blivit bekräftat väljer du **Tillämpa svenskämnet på utkastet** för att komplettera samma plan.
 
@@ -94,7 +94,9 @@ Välj **Rätta eller registrera studiehändelse** för andra rättelser. Vid **S
 
 När det första entydiga undervisningspasset i det publicerade schemat har börjat sätts studiestarten på nivån automatiskt när skolan läser studieplanen. Datumet visas med källan **Publicerat schema**, och nivån blir **Påbörjad**. Eleven behöver tillhöra klassen eller undervisningsgruppen på passets dag. Ett inställt pass hoppas över. När ett pass flyttas före starten används den nya tiden.
 
-Planerad period visas även före publicering och innan första passet. När schemat har publicerats för den planerade perioden visar **Saknar publicerat ämnespass** eller **Kontrollera schemakoppling** varför en rad behöver följas upp. Kontrollera elevens klass eller undervisningsgrupp och passet i **Schema → Granska**. Välj **Behöver följas upp** för att hitta dessa rader i studieplanen.
+Planerad period visas även före publicering och innan första passet. Välj **Behöver följas upp** och öppna **Saknar publicerat ämnespass** eller **Kontrollera schemakoppling** på den berörda raden. Kontrollen visar planerad period, första matchade pass om det finns och aktuella eller kommande medlemskap på samma ämnesnivå och språk. Vid en lucka kan det vara oklart vilken termin som berörs.
+
+Välj **Granska medlemskapet** för att se gruppens datum. **Granska schemautkastet** öppnar skolans planering i en ny flik. Ändringar i utkastet behöver publiceras innan de kan synas på elevkortet. Välj **Kontrollera igen** för att läsa om läget.
 
 Använd **Bekräfta faktisk start** vid en manuell registrering och **Rätta eller registrera studiehändelse** för att rätta startdatum eller registrera en uppgift från tidigare skola. En redan registrerad start bevaras när schemat publiceras på nytt.
 
@@ -118,7 +120,7 @@ Välj **Jämför förändring** i studieplanen. Ange **Jämförelsedatum** och v
 
 Välj **Visa jämförelse**. Jämförelsen visar vilken version av studieplanen den utgår från och vilka nivåer som berörs. För gruppmedlemskap visas datum före och efter den föreslagna ändringen. **Samma nivå** visar att nivån är densamma vid bytet. **Behöver följas upp** visar att till exempel grupp, ämnesnivå eller språk behöver kontrolleras. Om målklassen hör till en annan utbildning visas **Utbildningen behöver granskas**.
 
-Jämförelsen är ett läsunderlag. Genomför och bekräfta ändringen under **Byt klass** på elevkortet eller i **Undervisningsgrupper**, enligt ditt uppdrag.
+Om ditt uppdrag tillåter ändringen kan du välja **Öppna klassbytet**, **Granska gruppbytet**, **Granska nytt medlemskap** eller **Granska avslut**. Kontrollera mål och datum i dialogen. Först när du bekräftar där kan ändringen sparas. Om underlaget har ändrats behöver du hämta aktuella alternativ och jämföra på nytt. Gör också en ny jämförelse om du vill ändra datum eller välja ett annat mål.
 
 ### Exportera ett elevurval
 
@@ -147,3 +149,14 @@ Har du fått en personbunden engångslänk öppnar du den och loggar in först. 
 ## Logga ut
 
 Utloggning avslutar sessionens skyddade åtkomst. Nästa anrop från den avslutade sessionen nekas, även om webbläsaren har kvar sina uppgifter. Öppna flikar låses och rensas.
+
+## Följ upp uppgifter på Start
+
+**Att åtgärda** gäller valt läsår och aktuellt uppdrag. Som rektor eller skoladministratör kan du följa upp klassplaceringar, saknade timplanskopplingar, valbara block, hinder i tjänstefördelningen och läsårets kalender. Välj läsår i listan om du arbetar med nästa skolstart. **Dina uppgifter och beslut** visar planbeslut för hela uppdraget, även andra läsår.
+
+- Öppna knappen vid uppgiften. I Elevmottagande behöver du själv välja elever, klass och giltighetsdatum.
+- Välj **Tillbaka till Start** när du är klar. Underlagen hämtas igen. Om någon annan har arbetat med samma fråga kan du välja **Kontrollera igen**.
+- Under **Väntar på andra** ser du till exempel om huvudmannen behöver ge ut läsårsramen. Som huvudman öppnar du ramen för rätt läsår. Du skapar själv ett eventuellt utkast.
+- Om en kontroll misslyckas ser du vilket underlag som saknas. Övriga uppgifter går fortfarande att öppna. Listan omfattar synliga uppgifter i de kontrollerade underlagen.
+
+När du tilldelar ett uppdrag visar ett fel vilka uppgifter som behöver rättas. Välj exempelvis **Rätta slutdatum** och kontrollera giltighetstiden innan du sparar igen.

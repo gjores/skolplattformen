@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { ElevmottagandeAllocationRequest, ElevmottagandeRead, ElevmottagandeReceipt } from '../lib/elevmottagande';
+import { operationPlan } from './fixtures/operational-data';
 
 const path = '/e2e/fixtures/pupil-intake-preview.html';
 const source = path + '?vy=schema&skola=annan&lasar=2027&datum=2027-11-02';
@@ -141,4 +142,116 @@ test('Ordinarie Elevmottagande har kvar sitt skolval och läser studieplaner', a
   await expect(page.getByRole('button', { name: 'Fördela 2 elever' })).toBeEnabled();
   expect(state.studyReads).toBe(1);
   expect(page.url()).toContain('datum=2026-12-14');
+});
+
+test('Start skiljer läsfel från tomma uppgifter och hämtar på nytt vid återgång', async ({ page }) => {
+  const state = await mock(page);
+  let reads = 0;
+  await page.route('**/api/lasar/lasa', route => route.fulfill({ status: 503, headers }));
+  await page.route('**/api/valplaner/lasa', route => route.fulfill({ status: 503, headers }));
+  await page.route('**/api/tjanst/plan/lasa', route => route.fulfill({ status: 503, headers }));
+  await page.route('**/api/elevmottagande/uppgifter', route => {
+    reads++;
+    const request = route.request().postDataJSON();
+    return route.fulfill({ headers, json: { ...request, cohorts: [{ id: scope.offeringId, name: 'MOTT26', possible: reads === 1 ? 2 : 1,
+      unplaced: reads === 1 ? 2 : 1, classes: [{ name: 'MOTT26A', id: id(4), count: reads - 1, timetable: true }] }] } });
+  });
+  await page.goto(path + '?vy=start');
+  await expect(page.getByText(/Kunde inte kontrollera Läsår/)).toBeVisible();
+  await page.getByRole('button', { name: 'Fördela elever i kullen' }).click();
+  await expect(page.getByRole('button', { name: 'Att fördela · 2' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tillbaka till Start' }).click();
+  await expect(page.getByText(/1 elev i kullen/)).toBeVisible();
+  expect(state.actions).toHaveLength(0);
+  expect(reads).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+});
+
+test('Saknad fastställd timplan öppnar underlaget och återgår till samma klass med urvalet kvar', async ({ page }) => {
+  const state = await mock(page);
+  await page.route('**/api/planering/urval', route => route.fulfill({ status: 403, headers, json: { code: 'forbidden' } }));
+  await page.goto(path + '?vy=elevmottagande&skola=' + id(1) + '&kull=' + id(3));
+  await page.getByLabel('Markera Alfa').check();
+  await page.getByRole('button', { name: 'Koppla timplan för MOTT26B' }).click();
+  await page.getByRole('button', { name: 'Öppna utbildningens timplaner' }).click();
+  await expect(page.getByRole('dialog', { name: 'Timplaner', exact: true })).toBeVisible();
+  state.roster.timetableChoices = [11, 12].map(version => ({ id: id(version), version, offeringId: id(3), name: 'MOTT' }));
+  await page.getByRole('button', { name: 'Tillbaka till MOTT26B' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Timplan för MOTT26B' });
+  await expect(dialog.getByRole('option', { name: 'MOTT · version 12' })).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Tillbaka till Elevmottagande' }).click();
+  await expect(page.getByLabel('Markera Alfa')).toBeChecked();
+  expect(state.actions).toEqual([]);
+});
+
+test('Timplansväljaren visar rätt utbildning och skola, läser om klassen och bevarar elevurvalet', async ({ page }) => {
+  const state = await mock(page);
+  const schoolName = 'Syntetisk skola A';
+  const { unitId, offeringId } = scope;
+  const education = { ...operationPlan.source.education, name: 'MOTT26' };
+  const sourcePlan = { ...operationPlan.source, planId: id(90), offeringId, education, version: 2, status: 'faststalld' };
+  const requests: unknown[] = [];
+  await page.route('**/api/planering/urval', route => route.fulfill({ headers, json: {
+    customerId: id(22), serverDate: scope.on, currentYear: 2026, minimumYear: 2000, maximumYear: 2100,
+    units: [{ unitId, schoolName, canRead: { programplan: true, gymnasium: true, grundskola: true, introduktionsprogram: true } }],
+  } }));
+  await page.route('**/api/planering/lista', route => route.fulfill({ headers, json: {
+    selection: route.request().postDataJSON(), selectionRevision: 'sha256:' + 'a'.repeat(64), count: 0, pageSize: 50, rows: [],
+  } }));
+  await page.route('**/api/programplaner/underlag', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ headers, json: {
+      education: { ...education, id: offeringId, unitId, schoolName, kind: 'gymnasium', localCode: null, startYear: 2026, status: 'aktiv', latestVersion: 2, draftId: null },
+      lifecycle: { phase: 'pagaende', startsOn: sourcePlan.startedOn, archived: false, revision: 0,
+        units: [{ id: unitId, name: schoolName, primary: true, inMandate: true }] },
+      versions: [2, 1].map(version => ({ id: id(92 - version), version, revision: 2, status: version === 2 ? 'faststalld' : 'ersatt',
+        decidedOn: '2026-08-12', catalogId: null, basisReference: null, legacySpecialization: [] })),
+      versionCount: 2, versionPage: 1, pageSize: 50, decisionReady: false, catalogs: [],
+      catalog: { status: 'unselected', catalogId: null, diagnostic: null, source: null, program: null, subjects: [] },
+    } });
+  });
+  await page.route('**/api/timplaner/gym/**', route => {
+    requests.push(route.request().postDataJSON());
+    expect(new URL(route.request().url()).pathname).toBe('/api/timplaner/gym/underlag');
+    return route.fulfill({ headers, json: {
+      source: sourcePlan, rows: operationPlan.rows, readiness: { ready: true, missing: [] },
+      units: [{ unitId, schoolName, canPlan: true, plans: [] },
+        { unitId: id(2), schoolName: 'Syntetisk skola B', canPlan: false, plans: [] }],
+    } });
+  });
+  await page.goto(path + '?vy=elevmottagande&skola=' + unitId + '&kull=' + offeringId);
+  await page.getByLabel('Markera Alfa').check();
+  await page.getByRole('button', { name: 'Koppla timplan för MOTT26B' }).click();
+  await page.getByRole('button', { name: 'Öppna utbildningens timplaner' }).click();
+  const planning = page.getByRole('dialog', { name: 'Timplaner', exact: true });
+  await expect(planning.getByRole('button', { name: /Välj programunderlag/ })).toHaveCount(2);
+  await planning.getByRole('button', { name: 'Välj programunderlag, version 2, MOTT26' }).click();
+  await expect(planning.getByRole('button', { name: 'Skapa ny timplan för ' + schoolName })).toBeEnabled();
+  await expect(planning.getByText('Syntetisk skola B')).toHaveCount(0);
+  expect(await planning.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(requests).toEqual([{ offeringId, versionPage: 1, catalogId: null }, { sourcePlanId: sourcePlan.planId }]);
+  state.roster.timetableChoices = [11, 12].map(version => ({ id: id(version), version, offeringId, name: 'MOTT' }));
+  await planning.getByRole('button', { name: 'Tillbaka till MOTT26B' }).click();
+  const timetable = page.getByRole('dialog', { name: 'Timplan för MOTT26B' });
+  await expect(timetable.getByRole('option', { name: 'MOTT · version 12' })).toHaveCount(1);
+  await timetable.getByRole('button', { name: 'Tillbaka till Elevmottagande' }).click();
+  await expect(page.getByLabel('Markera Alfa')).toBeChecked();
+  expect(state.actions).toEqual([]);
+});
+
+test('Timplansväljaren avvisar en timplan för samma utbildning vid en annan skola', async ({ page }) => {
+  const state = await mock(page);
+  const { unitId, offeringId } = scope;
+  state.roster.timetableChoices = [{ id: operationPlan.id, version: 1, offeringId, name: 'MOTT' }];
+  const wrongSchool = { ...operationPlan, offeringId, unitId: id(2), schoolName: 'Syntetisk skola B',
+    source: { ...operationPlan.source, offeringId } };
+  await page.route('**/api/timplaner/gym/lasa', route => route.fulfill({ json: wrongSchool, headers }));
+  await page.goto(path + '?vy=elevmottagande&skola=' + unitId + '&kull=' + offeringId);
+  await page.getByRole('button', { name: 'Koppla timplan för MOTT26B' }).click();
+  const timetable = page.getByRole('dialog', { name: 'Timplan för MOTT26B' });
+  await expect(timetable.getByRole('alert')).toContainText('Timplanen kunde inte läsas.');
+  await expect(timetable.getByText('Syntetisk skola B')).toHaveCount(0);
+  await timetable.getByRole('button', { name: 'Tillbaka till Elevmottagande' }).click();
+  expect(state.actions).toEqual([]);
 });

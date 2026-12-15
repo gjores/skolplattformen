@@ -903,7 +903,7 @@ function ProtectedShell() {
         ) : (
           <main id="workspace" className="workspace protected-workspace" key={contextKey}>
             <TaskContext.Provider value={{ context: session.context!, epoch: session.epoch, scopeKey: contextKey, today: session.today, setup: registerSetup, onSessionLost: clearSession }}>
-            {view === 'start' && PLANNING_FUNCTIONS.includes(session.context!.function) && <WorkspaceStart context={session.context!} onNavigate={navigate} onOverview={navigateOverview} onDecision={openDecision}/>}
+            {view === 'start' && PLANNING_FUNCTIONS.includes(session.context!.function) && <WorkspaceStart initialYear={tjanstPlanning()?.schoolYear} identityKey={tjanstIdentityKey} context={session.context!} onNavigate={navigate} onOverview={navigateOverview} onDecision={openDecision}/>}
             {navigationNotice && <output data-testid="planning-navigation-notice" className="validation-warning">{navigationNotice}</output>}
             {stepUpWithoutOtp && <output role="alert" className="validation-warning">Verifieringen gav inget bevis med engångskod eftersom ditt konto saknar registrerad engångskod hos inloggningstjänsten. Du kan fortsätta arbeta, men åtgärder som kräver engångskod går inte att göra. Kontakta den som administrerar din inloggning.</output>}
             {mfaRequired && !stepUpWithoutOtp && <MfaStepUpNotice message="Åtgärden kräver verifiering med engångskod." />}
