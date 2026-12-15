@@ -95,7 +95,7 @@ function openReview(page: Page) {
   return page.getByRole('navigation', { name: 'Arbetsytor', exact: true }).getByRole('button', { name: 'Granska', exact: true }).click();
 }
 
-async function seedStaleDraft(drafts: SchemaDraftTestServer) {
+async function seedStaleDraft(drafts: SchemaDraftTestServer, refreshEligible = true) {
   const datePass = 'pass-4', lockedPass = 'pass-7';
   const originalDate = '2027-05-04', date = '2027-05-11';
   const rooms = [{ id: 'sal-1', name: 'Syntetisk sal A' }, { id: 'sal-2', name: 'Syntetisk sal B' }];
@@ -115,16 +115,40 @@ async function seedStaleDraft(drafts: SchemaDraftTestServer) {
     datedOverrides: [{ lesson: datePass, originalDate, date, startMin: 900, durationMin: original.length, room: rooms[1].id }],
   });
   const { draft } = await schemaTestDraft(input, source);
-  const staleDraft = { ...draft, stale: true, refreshEligible: true };
+  const staleDraft = { ...draft, stale: true, refreshEligible };
   drafts.drafts.set(draftKey, staleDraft);
   return staleDraft;
 }
 
-async function mockRefresh(page: Page, drafts: SchemaDraftTestServer, draft: SchemaDraft, blocked?: 'conflict' | 'changed') {
+type RepairScenario = 'unchanged' | 'adjust' | 'blocker' | 'changedOnApply' | 'retry' | 'current';
+const reviewHash = 'sha256:' + 'c'.repeat(64);
+const examId = '52a10000-0000-4000-8000-000000000090';
+const repairs = [
+  { lesson: 'pass-1', title: 'Svenska', before: 'Fredag 12:50', after: 'Fredag 13:00', reason: 'Extra tid till lunch behövs.' },
+  { lesson: 'pass-8', title: 'Matematik', before: 'Onsdag 11:40', after: 'Onsdag 11:50', reason: 'Läraren slutar ett annat pass 11:40.' },
+];
+async function mockRefresh(page: Page, drafts: SchemaDraftTestServer, draft: SchemaDraft, scenario?: 'conflict' | 'changed' | RepairScenario) {
   const commands: SchemaDraftRefreshRequest[] = [];
+  const changes = scenario === 'adjust' ? repairs : [];
+  const repair = draft.refreshEligible ? undefined : {
+    unchanged: draft.placements.length - changes.length, moves: draft.datedOverrides.length, locks: draft.locks.length, exams: scenario === 'blocker' ? 1 : 0,
+    changes, reviewHash: scenario === 'blocker' || scenario === 'current' ? null : reviewHash, ...(scenario === 'current' && { current: true }),
+    blockers: scenario === 'blocker' ? [{ date: '2027-05-11', title: 'Svenska', reason: 'Salen används redan vid det flyttade tillfället.',
+      action: 'Kontrollera sal och tid för passet.', lessonIds: ['pass-4', `prov-${examId}`] }] : [],
+  };
+  if (scenario === 'blocker') {
+    const klass = proposal.resurser.klass[0];
+    const bokning = { id: examId, namn: 'Läsförståelse', datum: '2027-05-11', startMin: 900, slutMin: 960,
+      undervisning: 'undervisning:prov', mal: { slag: 'klass', ref: klass.ref }, tidsval: 'period', salId: 'sal-2', vakter: [], kontrolleradDatum: '2026-10-19' };
+    await page.route('**/api/lasar/nationella-prov/lasa', route => route.fulfill({ headers, json: { ...route.request().postDataJSON(),
+      register: { revision: 1, savedAt: '2026-10-19T08:00:00.000Z', document: { granskad: true, bokningar: [bokning] } },
+      underlag: { gallerGymnasiet: true, deltagare: [{ ...klass, slag: 'klass', undervisningar: [{ ref: bokning.undervisning, title: 'Svenska' }] }],
+        salar: [{ id: 'sal-2', name: 'Syntetisk sal B' }], vakter: [], skoldagar: [bokning.datum] },
+    } }));
+  }
   await page.route('**/api/schema/underlag', route => {
     const request = route.request().postDataJSON();
-    const forslag = { ...olagt(request.villkor), basis: { versionNo: blocked === 'changed' ? 4 : 3, status: 'published' } };
+    const forslag = { ...olagt(request.villkor), basis: { versionNo: scenario === 'changed' ? 4 : 3, status: 'published' } };
     return route.fulfill({ headers, json: { contractVersion: SCHEMA_CONTRACT_VERSION, beraknat: false, forslag } });
   });
   await page.route('**/api/schema/datum', route => {
@@ -138,19 +162,25 @@ async function mockRefresh(page: Page, drafts: SchemaDraftTestServer, draft: Sch
     const command = parseSchemaDraftRefreshRequest(route.request().postDataJSON());
     expect(command).toMatchObject({ ...draftScope, draftId: draft.id, expectedRevision: draft.revision, contentHash: draft.contentHash });
     commands.push(command);
-    if (blocked) {
+    if (scenario === 'conflict' || scenario === 'changed') {
       expect(command.action).toBe('preview');
-      const details = blocked === 'conflict'
+      const details = scenario === 'conflict'
         ? { reason: 'schema_draft_refresh_conflicts', conflicts: [{ date: '2027-05-11', lessonIds: ['pass-4'] }] }
         : { reason: 'schema_draft_refresh_not_applicable' };
       return route.fulfill({ headers, status: 409, json: { code: 'conflict', details } });
     }
+    expect(!!command.repair).toBe(!!repair);
     if (command.action === 'preview') return route.fulfill({ headers, json: { ...draftScope, ready: true, draftId: draft.id,
-      revision: draft.revision, contentHash: draft.contentHash } });
+      revision: draft.revision, contentHash: draft.contentHash, repair } });
+    if (repair) expect(command.reviewHash).toBe(reviewHash);
+    if (scenario === 'changedOnApply') return route.fulfill({ headers, status: 409,
+      json: { code: 'conflict', details: { reason: 'schema_draft_source_changed' } } });
 
     const sourceHash = `sha256:${'b'.repeat(64)}`;
     const document = schemaDraftDocument({
-      ...draft, base: { ...draft.base!, basis: { versionNo: 3, status: 'published' } },
+      ...draft, base: { ...draft.base!, basis: { versionNo: 3, status: 'published' },
+        lessons: draft.base!.lessons.map(pass => changes.some(change => change.lesson === pass.id) ? { ...pass, startMin: pass.startMin! + 10 } : pass) },
+      placements: draft.placements.map(pass => changes.some(change => change.lesson === pass.lesson) ? { ...pass, startMin: pass.startMin + 10 } : pass),
       source: { ...draft.source, planRevision: draft.source.planRevision + 1, digest: sourceHash },
     });
     const { id, name } = draft;
@@ -159,6 +189,7 @@ async function mockRefresh(page: Page, drafts: SchemaDraftTestServer, draft: Sch
     const receipt = { commandId: command.commandId, draftId: id, revision: next.revision, requestHash: await schemaDraftRefreshHash(command),
       contentHash: next.contentHash, savedAt: next.savedAt, replayed: false };
     drafts.drafts.set(draftKey, next);
+    if (scenario === 'retry' && commands.filter(c => c.action === 'apply').length === 1) return route.abort();
     return route.fulfill({ headers, json: { ...draftScope, draft: next, receipt } });
   });
   return commands;
@@ -328,6 +359,161 @@ test('Publicering visar vilken tjänstefördelning som behöver fastställas', a
   expect(server.commands).toHaveLength(0);
 });
 
+const repairButton = (page: Page) => page.getByRole('button', { name: 'Kontrollera och anpassa schemat', exact: true });
+
+async function startRepair(page: Page, drafts: SchemaDraftTestServer, scenario: RepairScenario, start: 'Förbered' | 'Lägg schema' | 'Granska') {
+  const saved = await seedStaleDraft(drafts, false);
+  const commands = await mockRefresh(page, drafts, saved, scenario);
+  const server = await setup(page, drafts);
+  await expect(savedDraft(page)).toContainText('Underlaget har ändrats');
+  await page.getByRole('navigation', { name: 'Arbetsytor', exact: true }).getByRole('button', { name: start, exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ta fram nytt förslag från grunden', exact: true })).toBeVisible();
+  if (start !== 'Granska') await expect(savedDraft(page)).toContainText('Kontrollera och anpassa schemat');
+  if (start === 'Lägg schema' && process.env.SCHEMA_SHOTS) {
+    await page.screenshot({ path: `${process.env.SCHEMA_SHOTS}/anpassa-start-${page.viewportSize()?.width}.png`, animations: 'disabled' });
+  }
+  await repairButton(page).click();
+  const title = scenario === 'blocker' ? 'Schemat behöver åtgärdas' : 'Granska anpassningen';
+  const review = page.getByRole('region', { name: title, exact: true });
+  const heading = review.getByRole('heading', { name: title, exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(publishButton(page)).toBeDisabled();
+  expect(commands.map(c => c.action)).toEqual(['preview']);
+  expect(commands[0]).toMatchObject({ repair: true });
+  expect(commands[0]).not.toHaveProperty('reviewHash');
+  expect(drafts.drafts.get(draftKey)).toEqual(saved);
+  expect(server.calculations).toBe(0);
+  if (process.env.SCHEMA_SHOTS) {
+    await page.screenshot({ path: `${process.env.SCHEMA_SHOTS}/anpassa-${scenario}-${page.viewportSize()?.width}.png`, animations: 'disabled' });
+  }
+  return { review, commands, saved, server };
+}
+
+test('Anpassning av ett aktuellt sparat schema ger besked utan att spara en ny version', async ({ page, schemaDraftServer }) => {
+  const saved = { ...await seedStaleDraft(schemaDraftServer, false), stale: false };
+  schemaDraftServer.drafts.set(draftKey, saved);
+  const commands = await mockRefresh(page, schemaDraftServer, saved, 'current');
+  const server = await setup(page, schemaDraftServer);
+  await expect(savedDraft(page)).toContainText('Sparat på servern');
+  await openReview(page);
+  await expect(page.getByRole('heading', { name: 'Anpassa det sparade schemat' })).toHaveCount(0);
+  await repairButton(page).click();
+  const region = page.getByRole('region', { name: 'Schemat är aktuellt', exact: true });
+  await expect(region.getByRole('heading')).toBeFocused();
+  await expect(region).toContainText('Inga hinder');
+  await expect(region).toContainText('Du behöver inte spara någon ny version.');
+  await expect(region.getByRole('button')).toHaveCount(1);
+  if (process.env.SCHEMA_SHOTS) {
+    await page.screenshot({ path: `${process.env.SCHEMA_SHOTS}/anpassa-aktuellt-${page.viewportSize()?.width}.png`, animations: 'disabled' });
+  }
+  await region.getByRole('button', { name: 'Stäng', exact: true }).click();
+  await expect(region).toHaveCount(0);
+  await expect(repairButton(page)).toBeFocused();
+  expect(commands.map(c => c.action)).toEqual(['preview']);
+  expect(schemaDraftServer.drafts.get(draftKey)).toEqual(saved);
+  expect(schemaDraftServer.saves).toHaveLength(0);
+  expect(server.calculations).toBe(0);
+});
+
+test('Anpassning från Lägg schema visar före, efter och orsak, kan avbrytas och sparar bara det granskade förslaget', async ({ page, schemaDraftServer }) => {
+  const { review, commands, saved, server } = await startRepair(page, schemaDraftServer, 'adjust', 'Lägg schema');
+  await expect(review).toContainText('Dina tidigare datumändringar följer med.');
+  for (const change of repairs) {
+    const row = review.getByRole('listitem').filter({ hasText: change.title });
+    for (const message of [change.before, change.after, change.reason]) await expect(row).toContainText(message);
+  }
+  await review.getByRole('button', { name: 'Avbryt', exact: true }).click();
+  await expect(repairButton(page)).toBeFocused();
+  expect(commands).toHaveLength(1);
+  expect(schemaDraftServer.drafts.get(draftKey)).toEqual(saved);
+  await repairButton(page).click();
+  await review.getByRole('button', { name: 'Spara anpassningen', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Schemat är uppdaterat', exact: true })).toBeFocused();
+  await expect(savedDraft(page)).toContainText('Sparat på servern');
+  await expect(savedDraft(page)).not.toContainText('Underlaget har ändrats');
+  await expect(savedDraft(page).getByRole('button', { name: 'Kontrollera och anpassa schemat' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Granska anpassningen' })).toHaveCount(0);
+  expect(commands.map(c => c.action)).toEqual(['preview', 'preview', 'apply']);
+  expect(commands[2]).toMatchObject({ commandId: commands[1].commandId, repair: true, reviewHash });
+  const updated = schemaDraftServer.drafts.get(draftKey)!;
+  expect(updated).toMatchObject({ id: saved.id, revision: saved.revision + 1, locks: saved.locks, datedOverrides: saved.datedOverrides });
+  expect(updated.placements.filter((p, index) => p.startMin !== saved.placements[index].startMin).map(p => p.lesson)).toEqual(repairs.map(r => r.lesson));
+  expect(schemaDraftServer.saves).toHaveLength(0);
+  expect(server.calculations).toBe(0);
+  await page.reload();
+  await expect(savedDraft(page)).toContainText('Sparat på servern');
+  await expect(savedDraft(page).getByRole('button', { name: 'Kontrollera och anpassa schemat' })).toHaveCount(0);
+  expect(commands).toHaveLength(3);
+});
+
+test('Anpassning från Förbered kan spara utan flytt när alla pass ligger kvar', async ({ page, schemaDraftServer }) => {
+  const { review, commands, saved, server } = await startRepair(page, schemaDraftServer, 'unchanged', 'Förbered');
+  await expect(review).toContainText('Inga pass behöver ändras.');
+  await refreshSave(page).click();
+  await expect(savedDraft(page)).toContainText('Sparat på servern');
+  expect(commands.map(c => c.action)).toEqual(['preview', 'apply']);
+  expect(schemaDraftServer.drafts.get(draftKey)).toMatchObject({ id: saved.id, placements: saved.placements, locks: saved.locks, datedOverrides: saved.datedOverrides });
+  expect(server.calculations).toBe(0);
+});
+
+test('Anpassning från Granska stoppar sparande vid hinder och visar det flyttade tillfället med återgång', async ({ page, schemaDraftServer }) => {
+  const { review, commands, saved } = await startRepair(page, schemaDraftServer, 'blocker', 'Granska');
+  await expect(review).toContainText('Kan inte sparas');
+  await expect(review).toContainText('Salen används redan vid det flyttade tillfället.');
+  await expect(review).toContainText('Kontrollera sal och tid för passet.');
+  await expect(review.getByRole('button', { name: /Spara/u })).toHaveCount(0);
+  await review.getByRole('button', { name: 'Visa passet · Svenska' }).click();
+  const context = page.getByRole('region', { name: 'Pass från granskningen', exact: true });
+  await expect(context).toContainText(/11 maj.*15:00/u);
+  await expect(context).toContainText('Veckovyn visar provet i stället.');
+  await expect(context.getByRole('button', { name: 'Ändra tillfället' })).toHaveCount(0);
+  await context.getByRole('button', { name: 'Tillbaka till granskningen' }).click();
+  await expect(review.getByRole('heading', { name: 'Schemat behöver åtgärdas' })).toBeFocused();
+  await review.getByRole('button', { name: 'Kontrollera anpassningen igen' }).click();
+  await expect.poll(() => commands.map(c => c.action)).toEqual(['preview', 'preview']);
+  const oppnaProv = review.getByRole('button', { name: 'Öppna provbokningen · Läsförståelse' });
+  await expect(oppnaProv).toBeEnabled();
+  await oppnaProv.click();
+  const bokning = page.getByRole('dialog', { name: 'Ändra provbokning' });
+  await expect(bokning.getByLabel('Provets namn')).toHaveValue('Läsförståelse');
+  await expect(bokning.getByLabel('Provdatum')).toHaveValue('2027-05-11');
+  await expect(bokning.getByLabel('Start', { exact: true })).toHaveValue('15:00');
+  await expect(bokning.getByLabel('Slut', { exact: true })).toHaveValue('16:00');
+  await bokning.getByRole('button', { name: 'Avbryt', exact: true }).click();
+  await openReview(page);
+  await expect(review.getByRole('heading', { name: 'Schemat behöver åtgärdas' })).toBeFocused();
+  expect(schemaDraftServer.drafts.get(draftKey)).toEqual(saved);
+  expect(schemaDraftServer.saves).toHaveLength(0);
+});
+
+test('Anpassning kräver ny granskning när underlaget ändras före sparandet', async ({ page, schemaDraftServer }) => {
+  const { commands, saved } = await startRepair(page, schemaDraftServer, 'changedOnApply', 'Granska');
+  await refreshSave(page).click();
+  const region = page.getByRole('region', { name: 'Anpassa det sparade schemat', exact: true });
+  await expect(region).toContainText('Schemat eller underlaget har ändrats sedan kontrollen.');
+  await expect(refreshSave(page)).toHaveCount(0);
+  await region.getByRole('button', { name: 'Läs schemautkastet igen', exact: true }).click();
+  await expect(repairButton(page)).toBeEnabled();
+  expect(commands.map(c => c.action)).toEqual(['preview', 'apply']);
+  expect(schemaDraftServer.drafts.get(draftKey)).toEqual(saved);
+});
+
+test('Anpassning kontrollerar samma sparande vid förlorat svar', async ({ page, schemaDraftServer }) => {
+  const { commands, saved } = await startRepair(page, schemaDraftServer, 'retry', 'Granska');
+  await refreshSave(page).click();
+  const region = page.getByRole('region', { name: 'Anpassa det sparade schemat', exact: true });
+  await expect(region).toContainText('Sparandet kunde inte bekräftas.');
+  await expect(page.getByRole('combobox', { name: 'Schemat gäller' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Ta fram nytt förslag från grunden' })).toBeDisabled();
+  await region.getByRole('button', { name: 'Kontrollera sparandet', exact: true }).click();
+  await expect(savedDraft(page)).toContainText('Sparat på servern');
+  await expect(page.getByRole('combobox', { name: 'Schemat gäller' })).toBeEnabled();
+  expect(commands.map(c => c.action)).toEqual(['preview', 'apply', 'apply']);
+  expect(commands[2]).toEqual(commands[1]);
+  expect(schemaDraftServer.drafts.get(draftKey)?.revision).toBe(saved.revision + 1);
+});
+
 test('Granska bevarar sal, tid, lås och datum när samma tjänstefördelning har publicerats', async ({ page, schemaDraftServer }) => {
   const saved = await seedStaleDraft(schemaDraftServer);
   const commands = await mockRefresh(page, schemaDraftServer, saved);
@@ -410,7 +596,8 @@ test('En ny ändring i tjänstefördelningen stoppar kopplingen och läser om ut
   await page.getByRole('button', { name: 'Läs schemautkastet igen', exact: true }).click();
   expect((await reread).ok()).toBe(true);
   await expect(refreshButton(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Räkna om schemat', exact: true })).toBeVisible();
+  await expect(repairButton(page)).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Ta fram nytt förslag från grunden', exact: true })).toBeVisible();
   await expect(publishButton(page)).toBeDisabled();
   expect(commands.map(command => command.action)).toEqual(['preview']);
   expect(schemaDraftServer.drafts.get(draftKey)).toEqual(ineligible);

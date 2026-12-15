@@ -175,8 +175,7 @@ async function setup(page: Page, server: SchemaDraftTestServer, medKrock: boolea
   await expect.poll(() => examReads).toBeGreaterThan(0);
   const yta = inaktuellYta ?? 'Granska';
   await page.getByRole('navigation', { name: 'Arbetsytor', exact: true }).getByRole('button', { name: yta, exact: true }).click();
-  const knapp = yta === 'Lägg schema' ? 'Ta fram nytt förslag från aktuellt underlag'
-    : yta === 'Förbered' ? 'Ta fram schemaförslag' : 'Räkna om schemat';
+  const knapp = inaktuellYta ? 'Ta fram nytt förslag från grunden' : 'Räkna om schemat';
   const start = page.getByRole('button', { name: knapp, exact: true });
   await expect(start).toBeEnabled();
   await start.click();

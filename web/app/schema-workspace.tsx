@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeftIcon, CalendarDaysIcon, ChevronDownIcon, ListChecksIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { api, ApiError } from '@/lib/server-client.ts';
-import { useRequestConfirm } from '@/lib/unsaved-changes.tsx';
+import { useHasUnsaved, useRequestConfirm } from '@/lib/unsaved-changes.tsx';
 import { SCHEMA_DRAFT_VERSION, schemaDraftHash, verifySchemaDraftResetReply, type SchemaDraftDatedOverride, type SchemaDraftResetRequest, type SchemaDraftSave } from '@/lib/schema-draft-contract.ts';
 import { type SchemaSparinnehall, type SchemaSparstatus } from '@/lib/schema-spara.ts';
 import { useSchemaSpara } from './schema/use-spara.ts';
@@ -17,7 +17,7 @@ import { SalAnvandning } from './schema/sal-anvandning.tsx';
 import { SchemaHistorik, type HistoryPanel } from './schema/historik.tsx';
 import type { HistorySlot } from '@/lib/schema-historik.ts';
 import { SchemaPublicering } from './schema/publicering.tsx';
-import { BevaraSchema } from './schema/bevara-schema.tsx';
+import { BevaraSchema, type BevaraSchemaHandle } from './schema/bevara-schema.tsx';
 import { planningYearLabel } from '@/lib/planning-year-model.ts';
 import { SCHEMA_CONTRACT_VERSION, checkSchemaVillkor, defaultSchemaVillkor, parseSchemaForslag, parseSchemaKontroll, sammaGrund, villkorNyckel, type SchemaForslag, type SchemaForslagLesson, type SchemaForslagRequest,
   SchemaContractError, type SchemaKontroll, type SchemaKontrollRequest, type SchemaKvalitetsval, type SchemaPeriod, type SchemaRegel, type SchemaStatus, type SchemaTerm, type SchemaVillkor, type SchemaViolation } from '@/lib/schema-contract.ts';
@@ -268,10 +268,12 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const [forberedBerakningsvalOppet, setForberedBerakningsvalOppet] = useState(false);
   const forberedForslagKnapp = useRef<HTMLButtonElement>(null);
   const malnummer = useRef(0);
-  const [visatPass, setVisatPass] = useState<{ mal: GranskaMal; scope: string; term: SchemaTerm; franGranskning: boolean } | null>(null);
+  const [visatPass, setVisatPass] = useState<{ mal: GranskaMal; scope: string; term: SchemaTerm; franGranskning: boolean; franAnpassning: boolean } | null>(null);
   const [jamforOpen, setJamforOpen] = useState(false), jamforId = useId();
   const provforslagPanel = useRef<HTMLElement>(null), provGranskaRetur = useRef<HTMLElement | null>(null);
   const bevaraSchemaRubrik = useRef<HTMLHeadingElement>(null);
+  const bevaraSchema = useRef<BevaraSchemaHandle>(null);
+  const anpassningsknapp = useRef<HTMLButtonElement>(null);
   const fokuseraProvforslag = useRef(false);
   const fokuseraProv = useRef<string | null>(null);
   const passvisningFokus = useRef<GranskaMal | null>(null), visatPassRubrik = useRef<HTMLHeadingElement | null>(null);
@@ -305,7 +307,10 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   // Dra och släpp (D1): passet som dras och var det hamnar om det släpps.
   const [drop, setDrop] = useState<{ lesson: string; to: Mal | null } | null>(null);
   // Kontrollens svar och villkoren det gäller (05.2-SM-VILLKOR-DIREKT): ett svar för andra villkor än de som prövas nu visas inte.
-  const [kontrollSvar, setKontroll] = useState<{ svar: SchemaKontroll; villkor: string } | null>(null), [checking, setChecking] = useState(false);
+  const [kontrollSvar, setKontroll] = useState<{ svar: SchemaKontroll; villkor: string } | null>(null), [checkingRequest, setChecking] = useState(false);
+  // Ett tappat kvitto får inte försvinna vid periodbyte eller ersättas av en annan beräkning.
+  const invantarKvitto = useHasUnsaved('navigation-block:schema-refresh:');
+  const checking = checkingRequest || invantarKvitto;
   const [sokning, setSokning] = useState<PlaceringSokning | null>(null), searchRunning = useRef<AbortController | null>(null), currentPlacementKey = useRef('');
   const [villkorsSokning, setVillkorsSokning] = useState<VillkorsSokning | null>(null);
   const placementReturn = useRef<HTMLElement | null>(null), previousPlacement = useRef<PlaceringSokning | null>(null);
@@ -434,6 +439,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     valjYta('granska');
   }
   const inaktuelltUnderlag = sparstatus.phase === 'stale';
+  const anpassaSchema = inaktuelltUnderlag && !spara.refreshEligible && !!base && snapshot.placements.length > 0;
+  const kontrolleraSparat = sparstatus.phase === 'saved' && !!spara.draftId && !!spara.contentHash && !sparstatus.dirty && !!base && snapshot.placements.length > 0;
   // Underlaget före första förslaget (05.2-SM-UXF-11): resurser, undervisningar och pass utan placering. Blir aldrig utkastets bas.
   const nationellaProv = useNationellaProv({ unitId, schoolYear, enabled: !fonster, onSessionLost });
   const provunderlag = useMemo(() => {
@@ -687,6 +694,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     if (salval && (versionAndrad(salval.grund.version) || !salval.grund.val.alternativ.includes(salval.plan))) return;
     if (fonster) { synk.send({ typ: 'run', continueAnyway, releaseLocks }); return; }
     if (!spara.ready || busy || checking || issues.length || running.current) return;
+    bevaraSchema.current?.clearReview();
     const granskasForeSparning = !!base || !!aktivitetsdefinition
       || spara.draftId !== null && (kanAngraTomning || !!villkor.aktiviteter?.length);
     const version = granskningsversion();
@@ -1457,10 +1465,11 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     const input = placeringsBas();
     return input ? { ...input, datedOverrides: overrides, dates: [...new Set(dates)].sort() } : null;
   }
-  function hamtaTillfalle(k: SchemaDatumNyckel): SchemaDatumTillfalle | undefined {
+  function hamtaTillfalle(k: SchemaDatumNyckel, franAnpassning = false): SchemaDatumTillfalle | undefined {
     if (!forslag) return;
     const key = schemaDatumNyckel(k), date = [...datedOverrides, ...datedActivities.flatMap(a => a.moves)].find(a => schemaDatumNyckel(a) === key)?.date ?? k.originalDate;
-    return schemaDateradAktivitetsvecka(forslag, { mode: 'intervall', from: date, to: date, monday: '' }, datedOverrides, datedActivities).find(o => o.key === key && !installtVidProv(o));
+    // Vid granskning av ett provhinder behövs det sparade passet även om provet döljer det i veckovyn.
+    return schemaDateradAktivitetsvecka(forslag, { mode: 'intervall', from: date, to: date, monday: '' }, datedOverrides, datedActivities).find(o => o.key === key && (franAnpassning || !installtVidProv(o)));
   }
   function valjDatum(key: SchemaDatumNyckel | SchemaDatumTillfalle) {
     const occurrenceKey = 'key' in key ? key.key : schemaDatumNyckel(key);
@@ -1937,10 +1946,10 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     visaFokus.current = l.id;
     markeraPass(l);
   }
-  function visaPassISchemat(mal: GranskaMal, franGranskning = true) {
+  function visaPassISchemat(mal: GranskaMal, franGranskning = true, franAnpassning = false) {
     const l = forslag?.lessons.find(pass => pass.id === mal.lesson);
     if (!forslag || !l) return;
-    const occurrence = mal.originalDate ? hamtaTillfalle({ lesson: l.id, originalDate: mal.originalDate }) : undefined;
+    const occurrence = mal.originalDate ? hamtaTillfalle({ lesson: l.id, originalDate: mal.originalDate }, franAnpassning) : undefined;
     if (mal.originalDate && !occurrence) { setMoveError('Tillfället finns inte längre i utkastet. Kontrollera schemat igen.'); return; }
     const term = occurrence?.term ?? l.term ?? mal.term ?? viewTerm;
     valjPassresurs(occurrence?.lesson ?? l);
@@ -1950,7 +1959,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     setVy('vecka');
     visaFokus.current = null;
     passvisningFokus.current = mal;
-    setVisatPass({ mal, term, scope: granskaScope, franGranskning });
+    setVisatPass({ mal, term, scope: granskaScope, franGranskning, franAnpassning });
     setJamforOpen(false);
     valjYta('schema');
     if (occurrence) { dispatch({ type: 'pick', lesson: null }); setMoveError(null); }
@@ -2008,7 +2017,7 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         <Button type="button" variant="outline" disabled={utkast.redo.length === 0 || checking || redigeringStoppad} onClick={() => void andra({ type: 'redo' })}>Gör om</Button>
       </div>
       {!visaForbered && (inaktuelltUnderlag || forslag.status !== 'complete') && <span className={`status-badge ${inaktuelltUnderlag ? 'warning' : STATUS[forslag.status].tone}`}>
-        {inaktuelltUnderlag ? 'Inaktuellt förslag' : `Förslag · ${STATUS[forslag.status].text}`}
+        {anpassaSchema && visaGranska ? `Sparat utkast · version ${sparstatus.revision}` : inaktuelltUnderlag ? 'Inaktuellt förslag' : `Förslag · ${STATUS[forslag.status].text}`}
       </span>}
       {!fonster && <div className="schema-arbetskommandon">
         <FonsterList synk={synk}><FonsterMeny synk={synk} resource={windowResource}/></FonsterList>
@@ -2173,14 +2182,15 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   const senasteSteg = utkast.undo.at(-1), angraText = senasteSteg && arbetsvillkorSteg(senasteSteg) ? `Ångra: ${senasteSteg.text.charAt(0).toLocaleLowerCase('sv')}${senasteSteg.text.slice(1)}` : 'Ångra';
   const granskarForslag = !!(sokning || granskarOmrakning || diagnosAktuell?.findings.length);
   const harPass = !!forslag?.metrics.lessons;
-  const taFramKnapp = <Button type="submit" form={regelformId} variant={aktuelltProvhinder || granskarForslag || (!visaForbered && harPass) ? 'outline' : 'default'} disabled={busy || checking || issues.length > 0}>{busy ? berakningssteg === 'sparar-prov' ? 'Sparar…' : 'Räknar…' : 'Ta fram schemaförslag'}</Button>;
+  const taFramKnapp = <Button type="submit" form={regelformId} variant={aktuelltProvhinder || granskarForslag || (!visaForbered && harPass) ? 'outline' : 'default'} disabled={busy || checking || issues.length > 0}>{busy ? berakningssteg === 'sparar-prov' ? 'Sparar…' : 'Räknar…' : anpassaSchema ? 'Räkna från grunden' : 'Ta fram schemaförslag'}</Button>;
   const berakningsform = <form id={regelformId} className="schema-controls" onSubmit={e => { e.preventDefault(); void run(); }}>
       <label>Räknetid per omgång<select value={solveTimeMs} disabled={busy || checking} onChange={e => setSolveTimeMs(Number(e.target.value) as SchemaSolveTimeMs)}>
         {SCHEMA_SOLVE_TIMES.map(ms => <option key={ms} value={ms}>{ms / 1000} sekunder</option>)}
       </select></label>
       {!visaForbered && harPass && <Button ref={continueButton} type="button" variant={granskarForslag || grundAndrad ? 'outline' : 'default'} disabled={busy || checking || issues.length > 0 || grundAndrad || redigeringStoppad} onClick={() => void fortsattBerakning()}>Fortsätt förbättra</Button>}
       {!visaForbered && taFramKnapp}
-      {!visaForbered && harPass && <p className="schema-note schema-wide">{grundAndrad ? 'Passens underlag har ändrats. Ta fram ett nytt schemaförslag för den nya uppdelningen.' : 'Fortsätt förbättra utgår från ditt nuvarande schema. Låsta pass och pass med datumändringar ligger kvar. Ett nytt schemaförslag räknar om placeringarna.'}</p>}
+      {!visaForbered && harPass && <p className="schema-note schema-wide">{anpassaSchema ? 'Välj Kontrollera och anpassa schemat i sidhuvudet för att behålla det som fungerar. Ett nytt förslag från grunden räknar om placeringarna.'
+        : grundAndrad ? 'Passens underlag har ändrats. Ta fram ett nytt schemaförslag för den nya uppdelningen.' : 'Fortsätt förbättra utgår från ditt nuvarande schema. Låsta pass och pass med datumändringar ligger kvar. Ett nytt schemaförslag räknar om placeringarna.'}</p>}
       <p className="schema-note schema-wide">Ämnenas sammanlagda tid för läsåret kommer från timplanen, via tjänstefördelningen. Ett gemensamt veckomönster används på hösten och våren när undervisningen och lärarna är desamma. Tid och kortningar räknas över årets faktiska lektionstillfällen. Undervisning som bara går en termin ligger kvar där.</p>
     </form>;
   const forberedBokningar = visaForbered && !nationellaProv.reading && !nationellaProv.readFailed && provunderlag?.gallerGymnasiet !== false ? nationellaProv.document?.bokningar ?? [] : [];
@@ -2215,9 +2225,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
   }
   const kanOppnaSparatForslag = harPass && !inaktuelltUnderlag && !grundAndrad;
   const forberedUpptagen = busy || checking || !spara.ready;
-  const nyttForberedForslag = <Button type="button" ref={forberedForslagKnapp} variant={kanOppnaSparatForslag && !busy ? 'outline' : 'default'}
+  const nyttForberedForslag = <Button type="button" ref={forberedForslagKnapp} variant={anpassaSchema || kanOppnaSparatForslag && !busy ? 'outline' : 'default'}
     disabled={forberedUpptagen || issues.length > 0} onClick={() => { setForberedBerakningsvalOppet(false); void run(); }}>
-    {busy ? berakningssteg === 'sparar-prov' ? 'Sparar…' : 'Räknar…' : 'Ta fram schemaförslag'}
+    {busy ? berakningssteg === 'sparar-prov' ? 'Sparar…' : 'Räknar…' : anpassaSchema ? 'Ta fram nytt förslag från grunden' : 'Ta fram schemaförslag'}
   </Button>;
   const omradesgenomgang = (id: ForberedOmrade) => {
     const punkt = forberedPunkter.find(p => p.id === id);
@@ -2292,7 +2302,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     && (!fonster || ['vecka', 'folj', 'samling', 'pass', 'villkor'].includes(fonster.view));
   const arbetsvy = visadVy(vy, villkorsvy !== undefined, samlingsvy !== undefined, foljvy !== undefined);
   const reviewLesson = visatPassMal ? forslag?.lessons.find(l => l.id === visatPassMal.lesson) : undefined;
-  const reviewOccurrence = visatPassMal?.originalDate && reviewLesson ? hamtaTillfalle({ lesson: reviewLesson.id, originalDate: visatPassMal.originalDate }) : undefined;
+  const reviewOccurrence = visatPassMal?.originalDate && reviewLesson ? hamtaTillfalle({ lesson: reviewLesson.id, originalDate: visatPassMal.originalDate }, passvisning?.franAnpassning) : undefined;
+  const doltAvProv = passvisning?.franAnpassning && reviewOccurrence && installtVidProv(reviewOccurrence);
   const visaPasskontext = passvisning?.franGranskning || reviewOccurrence && datumIVyn.has(reviewOccurrence.date) && valdResurs(reviewOccurrence.lesson);
   const visaJamfor = !!(forslag && reviewLesson && (!visatPassMal?.originalDate || reviewOccurrence));
   const granskaStale = grundAndrad || inaktuelltUnderlag || (forslag !== null && period !== forslag.period) || issues.length > 0;
@@ -2306,6 +2317,9 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
     undo: kanAngraTomning, disabled: !tomningTillganglig, onClick: () => void andraTomning(kanAngraTomning ? 'undo' : 'clear'),
   } : undefined;
   const sparbesked = <Sparstatus state={sparstatus} name={draftName} disabled={busy || checking || granskarOmrakning || !spara.ready} child={!!fonster} onName={setDraftName} onSave={() => void spara.flush()} onRead={() => void lasServerversion()} onNew={() => void run()}
+    repair={anpassaSchema ? { showStart: !visaGranska, showNew: visaSchema, start: () => {
+      valjYta('granska'); bevaraSchema.current?.preview();
+    } } : undefined}
     onReview={spara.refreshEligible && !sparstatus.dirty ? () => {
       valjYta('granska'); requestAnimationFrame(() => bevaraSchemaRubrik.current?.focus());
     } : undefined}
@@ -2328,8 +2342,13 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <Ytval yta={yta} onYta={valjYta}/>
-        {visaGranska && forslag && <Button ref={omrakningsknapp} type="button" variant={nyttForslag || spara.refreshEligible ? 'outline' : 'default'} className="mx-3 mb-1"
-          disabled={busy || checking || issues.length > 0 || !spara.ready} onClick={() => void run()}>Räkna om schemat</Button>}
+        {visaGranska && forslag && <div className="mx-3 mb-1 flex min-w-0 flex-wrap gap-2">
+          {kontrolleraSparat && <Button ref={anpassningsknapp} type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal"
+            disabled={busy || checking || granskarOmrakning || !spara.ready} onClick={() => bevaraSchema.current?.preview()}>Kontrollera och anpassa schemat</Button>}
+          <Button ref={omrakningsknapp} type="button" variant={kontrolleraSparat ? 'ghost' : nyttForslag || spara.refreshEligible || anpassaSchema ? 'outline' : 'default'}
+            className="h-auto min-h-11 max-w-full whitespace-normal"
+            disabled={busy || checking || issues.length > 0 || !spara.ready} onClick={() => void run()}>{anpassaSchema ? 'Ta fram nytt förslag från grunden' : 'Räkna om schemat'}</Button>
+        </div>}
       </div>
     </header>}
     {!fonster && !forslag && <FonsterMeny synk={synk} disabled/>}
@@ -2376,15 +2395,28 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
         {underlagLas.error ? <div className="flex flex-wrap items-center gap-3"><output>Det aktuella schemaunderlaget kunde inte läsas.</output><Button type="button" variant="outline" onClick={underlagLas.reload}>Läs underlaget igen</Button></div>
           : aktuelltUnderlag ? <p>{aktuelltUnderlag.basis && `Tjänstefördelning version ${aktuelltUnderlag.basis.versionNo} (${BASIS[aktuelltUnderlag.basis.status] ?? aktuelltUnderlag.basis.status}). `}
             {aktuelltUnderlag.fordelning.length} undervisningar, {aktuelltUnderlag.lessons.length} pass i beräkningsunderlaget.
-            {aktuelltUnderlag.lessons.length > 0 && !spara.refreshEligible && !aktuelltProvhinder && ' Ta fram ett nytt schemaförslag för att lägga passen.'}</p>
+            {aktuelltUnderlag.lessons.length > 0 && !spara.refreshEligible && !anpassaSchema && !aktuelltProvhinder && ' Ta fram ett nytt schemaförslag för att lägga passen.'}</p>
             : <output className="schema-note">{issues.length ? 'Underlaget läses när felen i villkoren är rättade.' : busy ? 'Tar fram ett nytt underlag…' : 'Läser aktuellt underlag…'}</output>}
       </section>}
       {underlagshinder}
     </>}
-    {!fonster && <BevaraSchema key={`bevara/${unitId}/${schoolYear}/${period}`} scope={{ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period }}
-      target={spara.refreshEligible && spara.draftId && spara.contentHash && !sparstatus.dirty
-        ? { draftId: spara.draftId, expectedRevision: sparstatus.revision, contentHash: spara.contentHash } : null}
-      savedRevision={sparstatus.revision} visible={visaGranska} disabled={busy || checking || granskarOmrakning || !spara.ready} headingRef={bevaraSchemaRubrik}
+    {!fonster && <BevaraSchema ref={bevaraSchema} key={`bevara/${unitId}/${schoolYear}/${period}`} scope={{ contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period }}
+      target={(spara.refreshEligible || anpassaSchema || kontrolleraSparat) && spara.draftId && spara.contentHash && !sparstatus.dirty
+        ? { draftId: spara.draftId, expectedRevision: sparstatus.revision, contentHash: spara.contentHash, ...(!spara.refreshEligible && { repair: true as const }) } : null}
+      saved={sparstatus.phase === 'saved' && spara.draftId && spara.contentHash ? { revision: sparstatus.revision, id: spara.draftId, hash: spara.contentHash } : null}
+      visible={visaGranska} disabled={busy || checkingRequest || granskarOmrakning || !spara.ready} headingRef={bevaraSchemaRubrik} triggerRef={anpassningsknapp}
+      action={(id, date) => {
+        const prov = id.startsWith('prov-') && provBokningar.find(b => b.id === id.slice(5));
+        if (prov) return <Button key={id} type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal" disabled={busy || checking}
+          onClick={() => granskaProvbokning(prov.id)}>Öppna provbokningen · {prov.namn}</Button>;
+        const pass = forslag?.lessons.find(l => l.id === id);
+        if (!pass) return null;
+        return <Button key={id} type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal" disabled={busy || checking} onClick={() => {
+          const originalDate = allaDatumandringar.find(a => a.lesson === id && a.date === date)?.originalDate ?? date;
+          const tillfalle = originalDate && hamtaTillfalle({ lesson: id, originalDate }, true);
+          visaPassISchemat(tillfalle ? { lesson: id, originalDate: tillfalle.originalDate } : { lesson: id }, true, true);
+        }}>Visa passet · {[pass.title, names(pass.classIds, forslag?.classes ?? [])].filter(Boolean).join(' · ')}</Button>;
+      }}
       lessonTitle={id => {
         const lesson = base?.lessons.find(lesson => lesson.id === id);
         return lesson && [lesson.title, names(lesson.classIds, base?.classes ?? [])].filter(Boolean).join(' · ');
@@ -2450,7 +2482,8 @@ function Workspace({ unitId, schoolYear, scopeKey, schoolName, onSessionLost, fo
                   : `${TERM[granskaTerm]} · ${DAYS[reviewLesson.day]} ${clock(reviewLesson.startMin)}`,
           ].filter(Boolean).join(' · ')}</p>}
         </div>
-        {reviewOccurrence && <Button type="button" variant="outline" disabled={busy || checking || redigeringStoppad} onClick={() => valjDatum(reviewOccurrence)}>Ändra tillfället</Button>}
+        {doltAvProv ? <p className="text-sm text-muted-foreground">Den sparade tiden krockar med ett prov. Veckovyn visar provet i stället.</p>
+          : reviewOccurrence && <Button type="button" variant="outline" disabled={busy || checking || redigeringStoppad} onClick={() => valjDatum(reviewOccurrence)}>Ändra tillfället</Button>}
         {visaJamfor && <Button type="button" variant="outline" aria-expanded={jamforOpen} aria-controls={jamforId} onClick={() => {
           setJamforOpen(!jamforOpen);
           if (!jamforOpen) requestAnimationFrame(() => {

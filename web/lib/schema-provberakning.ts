@@ -79,7 +79,7 @@ function passTid(startMin: number, pass: MotorPass, part?: Part): Tid {
   return { startMin: startMin - (margin?.before_min ?? 0), slutMin: startMin + pass.duration_min + (margin?.after_min ?? 0) };
 }
 
-function passKrock(startMin: number, pass: MotorPass, part: Part, provtid: Tid, gap: number) {
+export function passKrock(startMin: number, pass: MotorPass, part: Part, provtid: Tid, gap: number) {
   return overlap(passTid(startMin, pass), provtid, gap) || overlap(passTid(startMin, pass, part), provtid);
 }
 

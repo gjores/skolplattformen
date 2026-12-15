@@ -5,9 +5,10 @@ import { Input } from '@/components/ui/input';
 import type { SchemaSparstatus } from '@/lib/schema-spara.ts';
 
 const TEXT = { loading: 'Läser sparat utkast…', idle: 'Osparade ändringar', saving: 'Sparar utkast…', saved: 'Sparat på servern', error: 'Utkastet behöver kontrolleras', unknown: 'Sparandet behöver kontrolleras', conflict: 'En nyare version finns', stale: 'Underlaget har ändrats' };
-export function Sparstatus({ state, name, disabled, child, onName, onSave, onRead, onNew, onReview, tomning, tomningsknapp, tomningsfel }: {
+export function Sparstatus({ state, name, disabled, child, onName, onSave, onRead, onNew, onReview, repair, tomning, tomningsknapp, tomningsfel }: {
   state: SchemaSparstatus; name: string; disabled: boolean; child: boolean; onName: (value: string) => void; onSave: () => void; onRead: () => void; onNew: () => void;
   onReview?: () => void;
+  repair?: { showStart: boolean; showNew: boolean; start: () => void };
   tomning?: { undo: boolean; disabled: boolean; onClick: () => void }; tomningsknapp?: Ref<HTMLButtonElement>; tomningsfel?: string | null;
 }) {
   const nameId = useId();
@@ -22,10 +23,15 @@ export function Sparstatus({ state, name, disabled, child, onName, onSave, onRea
     </div>
     {tomning?.undo && <p className="text-sm text-muted-foreground">Schemat är tömt. Ta fram ett nytt schemaförslag eller ångra tömningen.</p>}
     {tomningsfel && <p role="alert" className="text-sm text-destructive">{tomningsfel}</p>}
-    {state.message && <p role={failed ? 'alert' : undefined} className={failed ? 'text-destructive' : 'text-muted-foreground'}>{state.message}</p>}
+    {state.message && <p role={failed ? 'alert' : undefined} className={failed && !repair ? 'text-destructive' : 'text-muted-foreground'}>{state.message}</p>}
     {!child && state.phase === 'error' && !state.revision && <Button type="button" variant="outline" onClick={onRead}>Försök läsa utkastet igen</Button>}
     {!child && state.phase === 'conflict' && <Button type="button" variant="outline" onClick={onRead}>Läs serverns version…</Button>}
-    {!child && state.phase === 'stale' && <Button type="button" variant="outline" disabled={disabled} onClick={onReview ?? onNew}>
+    {!child && state.phase === 'stale' && repair && <div className="flex flex-wrap gap-2 pt-2 empty:hidden">
+      {repair.showStart && <Button className="h-auto min-h-11 max-w-full whitespace-normal" type="button" disabled={disabled || state.dirty} onClick={repair.start}>Kontrollera och anpassa schemat</Button>}
+      {repair.showNew && <Button className="h-auto min-h-11 max-w-full whitespace-normal" type="button" variant="outline" disabled={disabled} onClick={onNew}>Ta fram nytt förslag från grunden</Button>}
+      {state.dirty && <p className="text-sm text-muted-foreground">Kontrollen gäller den sparade versionen. Återställ dina osparade ändringar för att kontrollera den.</p>}
+    </div>}
+    {!child && state.phase === 'stale' && !repair && <Button type="button" variant="outline" disabled={disabled} onClick={onReview ?? onNew}>
       {onReview ? 'Granska det sparade schemat' : 'Ta fram nytt förslag från aktuellt underlag'}
     </Button>}
   </section>;

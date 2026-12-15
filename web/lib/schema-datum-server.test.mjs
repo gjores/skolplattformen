@@ -122,6 +122,12 @@ const fake = globalThis.__schemaDatumServerTest = {
     const unplaced = problem.lessons.filter(lesson => !placements.some(p => p.lesson === lesson.id)).map(lesson => lesson.id);
     return { status: unplaced.length ? 'time_limit' : 'complete', placements, unplaced, diagnoses: [], metrics: { studentGapMin: 0, teacherGapMin: 0 }, elapsedMs: 1 };
   },
+  async positions(problem, placements, lesson) {
+    assert.equal(state.inTransaction, false);
+    const before = placements.find(p => p.lesson === lesson);
+    return { lesson, positions: Array.from({ length: 60 }, (_, i) =>
+      ({ day: before.day, startMin: 480 + i * 5, room: before.room, state: 'fri', costDelta: 0, reasons: [] })) };
+  },
   async validate(problem, placements) {
     assert.equal(state.inTransaction, false, 'motorn får inte köras medan DB-transaktionen hålls');
     assert.ok(state.events.some(e => e.action === 'schema_dated_basis_read' && e.outcome === 'ok'));
@@ -153,7 +159,7 @@ registerHooks({ load(url, context, next) {
   if (is('nationella-prov.ts')) source = `export const readNationellaProv=(...a)=>globalThis.__schemaDatumServerTest.prov(...a);
     export const readNationellaProvMedMotorhistorik=async()=>{throw new Error('Oväntad historikläsning utanför tömning');};
     export const sparaNationellaProv=(...a)=>globalThis.__schemaDatumServerTest.saveProv(...a);`;
-  if (is('schemamotor.ts')) source = 'export class SchemaEngineError extends Error{constructor(reason){super(reason);this.reason=reason;}};export const validateSchema=(...a)=>globalThis.__schemaDatumServerTest.validate(...a); export const solveSchema=(...a)=>globalThis.__schemaDatumServerTest.solve(...a);';
+  if (is('schemamotor.ts')) source = 'export class SchemaEngineError extends Error{constructor(reason){super(reason);this.reason=reason;}};export const validateSchema=(...a)=>globalThis.__schemaDatumServerTest.validate(...a); export const solveSchema=(...a)=>globalThis.__schemaDatumServerTest.solve(...a); export const positionsSchema=(...a)=>globalThis.__schemaDatumServerTest.positions(...a);';
   return source ? { format: 'module', source, shortCircuit: true } : next(url, context);
 } });
 const { Deny } = await import('./server/db.ts'), { SchemaEngineError } = await import('./server/schemamotor.ts');
@@ -891,4 +897,134 @@ test('salskrock i nytt förslag kan rättas på rätt datum med samma tider, und
   assert.equal(state.solves, 1);
   assert.equal((await sparaNyttForslag(request(command))).status, 200);
   assert.equal(state.draft.revision, 2);
+});
+
+async function changedClass() {
+  const { target, before, scope } = await refreshScope();
+  const { basis, datedBasis } = state.fixture;
+  basis.members.pupils.push({ id: id(87), classIds: [id(10)] });
+  datedBasis.placements.push({ id: id(98), pupilId: id(87), startsOn: '2026-09-01', endsOn: null });
+  datedBasis.classMemberships.push({ classId: id(10), placementId: id(98), pupilId: id(87), startsOn: '2026-09-01', endsOn: null });
+  return { before, scope, input: { ...target, repair: true, action: 'preview' } };
+}
+
+async function repairPreview(input) {
+  const reply = await aktualiseraUtkast(request(input));
+  assert.equal(reply.status, 200, await reply.clone().text());
+  return parseSchemaDraftRefreshPreviewReply(await reply.json(), input).repair;
+}
+
+test('efter klassfördelning kan granskade tider, lås och datum behållas med aktuella deltagare och oförändrade prov', async () => {
+  const { input, before, scope } = await changedClass();
+  state.prov = provbokning({ datum: '2027-01-27', salId: 'sal-1', vakter: [id(20)] });
+  const result = await repairPreview(input);
+  assert.deepEqual(result.blockers, []);
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.unchanged, before.document.placements.length);
+  assert.equal(result.locks, 1);
+  assert.equal(result.moves, 1);
+  assert.equal(result.exams, 1);
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.receipts.size, 1);
+  const apply = { ...input, action: 'apply', reviewHash: result.reviewHash };
+  const write = async () => verifySchemaDraftRefreshReply(await (await aktualiseraUtkast(request(apply))).json(), apply);
+  const { draft } = await write();
+  assert.equal(draft.revision, before.revision + 1);
+  assert.notEqual(draft.sourceHash, before.sourceHash);
+  assert.notEqual(draft.base.grundFingerprint, before.document.base.grundFingerprint);
+  for (const key of ['placements', 'locks', 'datedOverrides']) assert.deepEqual(draft[key], before.document[key]);
+  assert.equal((await write()).receipt.replayed, true);
+  assert.equal((await (await lasUtkast(request(scope))).json()).draft.stale, false);
+  assert.equal(state.solves, 0);
+  assert.equal(state.provRevision, 1);
+  assert.equal(state.publication, undefined);
+});
+
+test('anpassning nekar fel skola, fel roll med prov, saknat MFA, inaktuellt granskningsbesked och klientens egna placeringar', async () => {
+  const { input, before } = await changedClass();
+  state.prov = provbokning({ datum: '2027-01-27', salId: 'sal-1', vakter: [id(20)] });
+  const make = async changes => (await aktualiseraUtkast(request({ ...input, ...changes }))).status;
+  assert.equal(await make({ unitId: id(2) }), 403);
+  state.noMfa = true;
+  assert.equal(await make({}), 403);
+  state.noMfa = false;
+  state.role = 'administrator';
+  assert.equal(await make({}), 403);
+  state.role = 'rektor';
+  const review = await repairPreview(input);
+  assert.equal(await make({ placements: [] }), 400);
+  assert.equal(await make({ action: 'apply' }), 400);
+  const apply = { action: 'apply', reviewHash: review.reviewHash };
+  assert.equal(await make({ ...apply, reviewHash: 'sha256:' + '0'.repeat(64) }), 409);
+  state.provRevision++;
+  assert.equal(await make(apply), 409);
+  state.provRevision--;
+  state.sourceChanged = true;
+  assert.equal(await make(apply), 409);
+  state.sourceChanged = false;
+  state.changeDuringDatedValidation = true;
+  assert.equal(await make(apply), 409);
+  assert.deepEqual(state.draft, before);
+});
+
+test('när bara den tidigare flytten krockar lämnas den kvar och hindret pekar ut pass och prov', async () => {
+  const { input, before } = await changedClass();
+  const moved = before.document.datedOverrides[0];
+  state.prov = provbokning({ datum: moved.date, salId: moved.room, vakter: [id(20)] });
+  const { blockers, reviewHash } = await repairPreview(input);
+  assert.equal(reviewHash, null);
+  assert.ok(blockers.some(b => b.date === moved.date && b.lessonIds.includes(moved.lesson) && b.lessonIds.includes('prov-' + state.prov.id)
+    && b.title.includes(moved.originalDate)));
+  assert.equal((await aktualiseraUtkast(request({ ...input, action: 'apply', reviewHash: 'sha256:' + '0'.repeat(64) }))).status, 409);
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.solves, 0);
+});
+
+test('ett långt prov ger bara ett nytt datumundantag. En tidigare flytt bevaras och hela lektionen får plats', async () => {
+  const { input, before } = await changedClass();
+  state.prov = provbokning({ salId: 'sal-2', vakter: [id(21)], slutMin: 630 });
+  const result = await repairPreview(input);
+  assert.deepEqual(result.blockers, []);
+  assert.equal(result.changes.length, 1);
+  assert.match(result.changes[0].reason, /Syntetiskt läsprov/);
+  assert.match(result.changes[0].after, /2027-01-25 · 10:30/);
+  assert.deepEqual(state.draft, before);
+  const apply = { ...input, action: 'apply', reviewHash: result.reviewHash };
+  const { draft } = await verifySchemaDraftRefreshReply(await (await aktualiseraUtkast(request(apply))).json(), apply);
+  assert.deepEqual(draft.placements, before.document.placements);
+  assert.deepEqual(draft.locks, before.document.locks);
+  assert.equal(draft.datedOverrides.length, 2);
+  assert.deepEqual(draft.datedOverrides.filter(o => o.date === '2026-11-04'), before.document.datedOverrides);
+  const added = draft.datedOverrides.find(o => o.date === state.prov.datum);
+  assert.equal(added.originalDate, added.date);
+  assert.equal(added.startMin, 630);
+  assert.equal(state.solves, 0);
+});
+
+test('en ny källnyckel kan inte ärva föregående undervisnings pass, lås eller flytt', async () => {
+  const { input, before } = await changedClass();
+  const next = state.fixture.plan.classes[0].needs[0].sourceKey + '-2';
+  state.fixture.plan.classes[0].needs[0].sourceKey = next;
+  state.fixture.plan.rows[0].sourceKey = next;
+  const result = await repairPreview(input);
+  assert.equal(result.reviewHash, null);
+  assert.match(result.blockers[0].reason, /tagits bort/);
+  assert.deepEqual(state.draft, before);
+});
+
+test('ett redan aktuellt utkast kan kontrolleras utan en ny revision och kan sedan anpassas till ett nytillkommet prov', async () => {
+  const { unitId, schoolYear, period, draftId, revision, contentHash } = await savedPublicationDraft({ moveLesson: true, lockLesson: true });
+  const input = { contractVersion: SCHEMA_DRAFT_VERSION, unitId, schoolYear, period, draftId, expectedRevision: revision, contentHash,
+    commandId: id(151), action: 'preview', repair: true };
+  const clean = await repairPreview(input);
+  assert.equal(clean.current, true);
+  assert.equal(clean.reviewHash, null);
+  assert.deepEqual(clean.blockers, []);
+  assert.equal((await aktualiseraUtkast(request({ ...input, action: 'apply', reviewHash: 'sha256:' + '0'.repeat(64) }))).status, 409);
+  state.prov = provbokning({ salId: 'sal-2', vakter: [id(21)], slutMin: 570 });
+  const after = await repairPreview(input);
+  assert.equal(after.changes.length, 1);
+  assert.ok(after.reviewHash);
+  assert.equal(after.current, undefined);
+  assert.equal(state.draft.revision, revision);
 });

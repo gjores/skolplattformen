@@ -121,7 +121,7 @@ test('uttryckligt årsbyte sparar det nya gemensamma mönstret och återöppnar 
 test('ändrat årsunderlag återanvänder inga gamla passregler utan en uttrycklig bekräftelse', async ({ page, schemaDraftServer: server }) => {
   const { old, draft, requests } = await setup(page, server, true, true);
   expect(old.villkor.timeBasis).toBe('lasar');
-  const action = page.getByRole('button', { name: 'Ta fram nytt förslag från aktuellt underlag', exact: true });
+  const action = page.getByRole('button', { name: 'Ta fram nytt förslag från grunden', exact: true });
   await action.click();
   const panel = granskningspanel(page);
   await expect(panel).toContainText(/Villkoret för .* följer inte med/u);

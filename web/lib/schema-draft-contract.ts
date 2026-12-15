@@ -29,8 +29,15 @@ export type SchemaDraftSave = SchemaDraftScope & { commandId: string; draftId: s
   intentional: SchemaMedveten[]; datedOverrides: SchemaDraftDatedOverride[]; activityTypes: SchemaAktivitetsTyp[] };
 export type SchemaDraftStatusRequest = SchemaDraftScope & { commandId: string; draftId: string | null };
 export type SchemaDraftResetRequest = SchemaDraftScope & { commandId: string; draftId: string; expectedRevision: number; action: 'clear' | 'undo' };
-export type SchemaDraftRefreshRequest = SchemaDraftScope & { commandId: string; draftId: string; expectedRevision: number; contentHash: string; action: 'preview' | 'apply' };
-export type SchemaDraftRefreshPreviewReply = SchemaDraftScope & { ready: true; draftId: string; revision: number; contentHash: string };
+export type SchemaDraftRefreshRequest = SchemaDraftScope & { commandId: string; draftId: string; expectedRevision: number; contentHash: string;
+  action: 'preview' | 'apply'; repair?: true; reviewHash?: string };
+export type SchemaRepairReview = {
+  unchanged: number; moves: number; locks: number; exams: number;
+  changes: { lesson: string; title: string; before: string; after: string; reason: string }[];
+  blockers: { date: string | null; title: string; reason: string; action: string; lessonIds: string[] }[];
+  reviewHash: string | null; current?: true;
+};
+export type SchemaDraftRefreshPreviewReply = SchemaDraftScope & { ready: true; draftId: string; revision: number; contentHash: string; repair?: SchemaRepairReview };
 export type SchemaDraftRefreshConflict = { date: string; lessonIds: string[] };
 export const SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT = 20;
 export type SchemaDraftLessonSource = { lesson: string; ref: string; term: 'ht' | 'vt' | null; ordinal: number };
@@ -185,17 +192,42 @@ export function parseSchemaDraftResetRequest(value: unknown): SchemaDraftResetRe
   return { ...scope, commandId: uuid(r.commandId), draftId: uuid(r.draftId), expectedRevision: integer(r.expectedRevision, 1, 2147483646), action };
 }
 export function parseSchemaDraftRefreshRequest(value: unknown): SchemaDraftRefreshRequest {
-  const r = record(value), scope = parseSchemaDraftScope(value, ['commandId', 'draftId', 'expectedRevision', 'contentHash', 'action']);
+  const r = record(value), extra = r.repair === true ? ['repair', ...(r.action === 'apply' ? ['reviewHash'] : [])] : [];
+  const scope = parseSchemaDraftScope(value, ['commandId', 'draftId', 'expectedRevision', 'contentHash', 'action', ...extra]);
   const action = r.action;
   if (action !== 'preview' && action !== 'apply') return invalid();
   return { ...scope, commandId: uuid(r.commandId), draftId: uuid(r.draftId), expectedRevision: integer(r.expectedRevision, 1, 2147483646),
-    contentHash: hash(r.contentHash), action };
+    contentHash: hash(r.contentHash), action, ...(r.repair === true && { repair: true, ...(action === 'apply' && { reviewHash: hash(r.reviewHash) }) }) };
+}
+function parseRepairReview(value: unknown): SchemaRepairReview {
+  const r = record(value);
+  keys(r, ['unchanged', 'moves', 'locks', 'exams', 'changes', 'blockers', 'reviewHash', ...(r.current === true ? ['current'] : [])]);
+  const changes = array(r.changes, SCHEMA_LIMITS.lessons).map(item => {
+    const change = record(item);
+    keys(change, ['lesson', 'title', 'before', 'after', 'reason']);
+    return { lesson: text(change.lesson, 140), title: text(change.title, 1000), before: text(change.before, 1000),
+      after: text(change.after, 1000), reason: text(change.reason, 2000) };
+  });
+  const blockers = array(r.blockers, SCHEMA_LIMITS.shownViolations).map(item => {
+    const issue = record(item);
+    keys(issue, ['date', 'title', 'reason', 'action', 'lessonIds']);
+    const date = issue.date === null ? null : text(issue.date, 10);
+    if (date && !/^\d{4}-\d{2}-\d{2}$/u.test(date)) return invalid();
+    return { date, title: text(issue.title, 1000), reason: text(issue.reason, 2000), action: text(issue.action, 1000),
+      lessonIds: array(issue.lessonIds, SCHEMA_LIMITS.shownViolations).map(id => text(id, 140)) };
+  });
+  if (r.current === true ? r.reviewHash !== null || blockers.length || changes.length
+    : (r.reviewHash === null) !== (blockers.length > 0)) return invalid();
+  return { unchanged: integer(r.unchanged, 0, SCHEMA_LIMITS.lessons), moves: integer(r.moves, 0, 40000),
+    locks: integer(r.locks, 0, SCHEMA_LIMITS.lessons), exams: integer(r.exams, 0, 20000),
+    changes, blockers, ...(r.current === true && { current: true }), reviewHash: r.reviewHash === null ? null : hash(r.reviewHash) };
 }
 export function parseSchemaDraftRefreshPreviewReply(value: unknown, expected: SchemaDraftRefreshRequest): SchemaDraftRefreshPreviewReply {
-  const r = record(value), scope = parseSchemaDraftScope(value, ['ready', 'draftId', 'revision', 'contentHash']);
+  const r = record(value), scope = parseSchemaDraftScope(value, ['ready', 'draftId', 'revision', 'contentHash', ...(expected.repair ? ['repair'] : [])]);
   if (scope.unitId !== expected.unitId || scope.schoolYear !== expected.schoolYear || scope.period !== expected.period || r.ready !== true
     || r.draftId !== expected.draftId || r.revision !== expected.expectedRevision || r.contentHash !== expected.contentHash) return invalid();
-  return { ...scope, ready: true, draftId: expected.draftId, revision: expected.expectedRevision, contentHash: expected.contentHash };
+  return { ...scope, ready: true, draftId: expected.draftId, revision: expected.expectedRevision, contentHash: expected.contentHash,
+    ...(expected.repair && { repair: parseRepairReview(r.repair) }) };
 }
 export function parseSchemaDraftRefreshConflicts(value: unknown): SchemaDraftRefreshConflict[] {
   return array(value, SCHEMA_DRAFT_REFRESH_CONFLICT_LIMIT).map(item => {

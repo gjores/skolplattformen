@@ -69,7 +69,9 @@ export class SchemaSparko {
       this.command = null; this.loaded = true;
       const staleMessage = draft?.refreshEligible
         ? 'Tjänstefördelningen har publicerats. Kontrollera det sparade schemat under Granska.'
-        : 'Underlaget har ändrats sedan utkastet sparades. Det sparade schemat visas. Ta fram ett nytt förslag innan du fortsätter redigera.';
+        : draft?.base && draft.placements.length > 0
+          ? 'Underlaget har ändrats sedan utkastet sparades. Kontrollera vilka pass som kan ligga kvar innan du fortsätter redigera.'
+          : 'Underlaget har ändrats sedan utkastet sparades. Ta fram ett nytt förslag innan du fortsätter redigera.';
       this.publish(draft?.stale ? 'stale' : draft ? 'saved' : 'idle', draft?.stale ? staleMessage : null);
       return draft;
     } catch (error) {
@@ -113,7 +115,7 @@ export class SchemaSparko {
     signal.throwIfAborted();
     this.target = schemaSparinnehall(draft);
     this.accept(draft, this.target);
-    if (draft.stale) this.publish('stale', 'Förslaget sparades. Underlaget har ändrats sedan dess. Ta fram ett nytt förslag från aktuellt underlag.');
+    if (draft.stale) this.publish('stale', 'Förslaget sparades. Underlaget har ändrats sedan dess. Kontrollera det sparade schemat innan du fortsätter.');
     return draft;
   }
   async flush(): Promise<boolean> {
@@ -185,7 +187,7 @@ export class SchemaSparko {
         this.publish('conflict', 'En nyare version har sparats medan svaret saknades. Dina ändringar finns kvar här.'); return 'stop';
       }
       this.accept(current.draft, input);
-      if (current.draft.stale) { this.publish('stale', 'Utkastet är sparat, men underlaget har ändrats. Ta fram ett nytt förslag innan du fortsätter.'); return 'stop'; }
+      if (current.draft.stale) { this.publish('stale', 'Utkastet är sparat, men underlaget har ändrats. Kontrollera det sparade schemat innan du fortsätter.'); return 'stop'; }
       return 'done';
     } catch {
       this.publish('unknown', 'Det går ännu inte att avgöra om sparandet blev klart. Dina ändringar finns kvar. Försök kontrollera sparandet igen.'); return 'stop';

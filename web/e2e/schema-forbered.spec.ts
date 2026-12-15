@@ -116,7 +116,8 @@ test('alla schemaytor skiljer ett äldre tomt förslag från aktuell tjänstefö
   await expect(punkt(page, 'underlag')).toContainText('Tjänstefördelning version 2');
   await expect(oversikt(page)).toContainText('Underlaget har ändrats sedan förslaget togs fram.');
   await expect(felaktigtHinder).toHaveCount(0);
-  await expect(oversikt(page).getByRole('button', { name: 'Ta fram schemaförslag' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Kontrollera och anpassa schemat', exact: true })).toHaveCount(0);
+  await expect(oversikt(page).getByRole('button', { name: 'Ta fram schemaförslag' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Ta fram nytt förslag från aktuellt underlag' })).toBeEnabled();
   expect(lasningar.map(r => r.period)).toEqual(['lasar', 'lasar']);
   expect(berakningar).toHaveLength(0);

@@ -16,6 +16,19 @@ Granska en grupp i **Undervisningsgrupper**. För äldre valbara block kan du se
 
 Öppna **Gå direkt till** för att söka upp en viss undervisnings salbehov, en lärares tid eller en provbokning.
 
+### Anpassa schemat när underlaget har ändrats
+
+När du till exempel har fördelat elever i klasser kan **Underlaget har ändrats** visas vid ett sparat schema. Det betyder att schemat behöver kontrolleras mot de nya uppgifterna. Du kan behålla det som fungerar. Du kan också starta kontrollen från **Granska** i ett aktuellt sparat schema, till exempel efter en ny provbokning. Om allt redan är aktuellt behöver du inte spara igen.
+
+1. Välj **Kontrollera och anpassa schemat** vid meddelandet eller i **Granska**. Om perioden har provbokningar behöver rektor göra kontrollen. Systemet kontrollerar pass, salar, aktuella deltagare och enskilda skoldagar, inklusive prov och tidigare flyttar.
+2. Läs **Granska anpassningen**. Om allt fungerar väljer du **Spara med aktuellt underlag**. Tider, salar och tidigare datumändringar ligger kvar.
+3. Om något behöver flyttas visas orsak, tidigare placering och förslag för varje berört pass. Kontrollera om ändringen gäller veckoschemat eller ett angivet datum. Vid en dubbelbokning av en sal kan ett salbyte räcka. Om en ordinarie lektion krockar med en tidigare flytt en viss dag kan den ordinarie lektionen få en annan tid den dagen. Välj **Spara anpassningen** för att godkänna hela förslaget eller **Avbryt** för att lämna utkastet orört.
+4. Om **Schemat behöver åtgärdas** visas går det inte att spara förslaget. Följ anvisningen vid hindret. Använd **Visa passet** eller **Öppna provbokningen** när knappen finns. Kontrollera anpassningen igen efter rättelsen.
+
+Kontrollen behåller låsta pass, tidigare flyttar och bokade prov med sal och provvakter. Den söker bland ett begränsat antal alternativ. Den kan stanna om exempelvis passindelningen har ändrats eller två bundna tillfällen krockar. För att se ett helt nytt veckoschema kan du välja **Ta fram nytt förslag från grunden**. Granska då särskilt vilka datumändringar och lås som följer med.
+
+När du sparar får utkastet en ny version. Om någon har ändrat underlaget under tiden behöver du granska på nytt. Om sparbeskedet uteblir väljer du **Kontrollera sparandet**. Publicering sker separat.
+
 ### Jämför två versioner
 
 Välj **Granska → Versionshistorik → Jämför versioner** när utkastet är sparat. Du ser vilket utkast du har öppet. Välj **Gällande publicering per termin** eller en tidigare sparad version av samma utkast. En ny vårpublicering kan gälla samtidigt som hösten följer en äldre helårspublicering. Saknas en publicering för terminen visas passen som tillkomna.
@@ -64,7 +77,7 @@ Du behöver ett aktuellt uppdrag som rektor eller skoladministratör för skolan
 
 Förbered visas först när skolan inte har något schemaförslag för läsåret. Skolans klasser, grupper, ämnen, lärare och undervisningar läses från tjänstefördelningen, timplanerna, läsårskalendern och elevgrupperna. Inget schema räknas fram när du öppnar ytan.
 
-Om underlaget till ett sparat förslag har ändrats visar **Förbered** skolans aktuella underlag. Välj **Ta fram nytt förslag från aktuellt underlag** när du vill räkna om placeringarna.
+Om underlaget till ett sparat förslag har ändrats visar **Förbered** skolans aktuella underlag. Börja med [Kontrollera och anpassa schemat](#anpassa-schemat-när-underlaget-har-ändrats) om det finns sparade pass.
 
 Under **Att åtgärda** kan du öppna den uppgift du vill börja med. Välj annars **Underlag**, **Pass och salar**, **Lärartider och regler** eller **Prov och aktiviteter** för att gå igenom ett område i taget.
 
@@ -243,6 +256,8 @@ Har du ändrat vilka pass som ska finnas, till exempel deras uppdelning eller sa
 
 ### Räkna om ett befintligt schema
 
+Om **Underlaget har ändrats** visas kan du först [kontrollera och anpassa det sparade schemat](#anpassa-schemat-när-underlaget-har-ändrats). Väljer du **Ta fram nytt förslag från grunden** görs en full omräkning enligt nedan.
+
 1. Välj **Granska** och klicka på **Räkna om schemat** bredvid arbetsytans flikar högst upp. Du kan också välja **Ta fram schemaförslag** i **Förbered** eller **Beräkning** i **Lägg schema**. Använd omräkningen vid ändrade salar, lärartider, regler, lektionsantal, samtidighetsblock, deltagare eller skoldagar. Du kan granska även om det gamla utkastet har ett sparfel.
    Skolans aktuella salregister används vid nästa beräkning. Redan sparade salplaceringar ligger kvar när du öppnar schemat.
 2. Kontrollera pass med och utan tid, regel- och timplaneavvikelser samt ändrade placeringar. När kvalitetsmått finns för samma klass eller undervisningsgrupp och termin kan du jämföra elevernas skoldagar. Öppna de berörda låsen, passvillkoren och datumändringarna. Om en sal saknas kan datum och tid i vissa fall följa med. Ett undantag som saknar ett motsvarande pass eller underkänns i kontrollen visas som bortfall i förslaget.
@@ -302,7 +317,7 @@ Som rektor kan du planera om en eller flera bokningar i ett sparat schema. Datum
 
 Om provet krockar med elevernas undervisning kan ett byte av sal och provvakter vara otillräckligt. Granska datumet och öppna provbokningen från meddelandet. Om ett valt prov hindrar förslaget kan du avmarkera det och pröva resten. Ingen del av urvalet sparas när kontrollen stoppar förslaget.
 
-Om underlaget har ändrats måste de sparade lektionerna fortfarande gå att kontrollera. Omplaneringen räknar inte om veckoschemat. Ett tidigare stoppat schemaförslag och varningen om ändrat underlag behöver följas upp separat.
+Om underlaget har ändrats måste de sparade lektionerna fortfarande gå att kontrollera. Omplaneringen räknar inte om veckoschemat. Vid ändrat underlag väljer du sedan **Kontrollera och anpassa schemat** för att se om de sparade passen fungerar med provbokningarna.
 
 ### Granska provförslaget
 
