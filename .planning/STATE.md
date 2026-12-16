@@ -5,10 +5,10 @@ current_phase: "05.3"
 current_phase_name: Klassorganisation
 current_plan: "Uppföljning i 05.2 efter klassfördelning. SM-ANPASSA för kontroll och anpassning av sparat schema."
 status: in_progress
-stopped_at: "Anpassning av sparat schema installerad på 3012. Helårsutkast 56 lämnat för användarprov. Sparande verifierat i separat syntetisk skola."
-last_updated: "2026-12-15"
-last_activity: 2026-12-15
-last_activity_desc: "Kontrollera och anpassa schemat visar vilka pass som kan ligga kvar och vad som behöver ändras. Tidigare flyttar, lås och prov bevaras."
+stopped_at: "Gamla beräkningsfel rensas vid godkänd kontroll på 3012. Rektorsprov genomfört med helårsutkast 58 utan att spara."
+last_updated: "2026-12-16"
+last_activity: 2026-12-16
+last_activity_desc: "En ny kontroll av det sparade schemat tog bort provvarningen och knappen för krockarna i det stoppade förslaget. Utkast 58 är oförändrat."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
@@ -30,16 +30,18 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: de7b35df07ac7f9c36dbb7f76d7baf840e95221e
-schema_candidate_revision: de7b35df07ac7f9c36dbb7f76d7baf840e95221e
-schema_candidate_status: targeted_schedule_adjustments_verified_isolated
+schema_runtime_revision: 815318bdde37a9bf68dac74909512d872e52de99
+schema_candidate_revision: 815318bdde37a9bf68dac74909512d872e52de99
+schema_candidate_status: approved_schedule_review_clears_previous_errors_verified
 schema_motor_contract_version: 5
 schema_motor_runtime_revision: c8042c2681538b0e1871b6dad406729988e222b9
-schema_installation_status: targeted_schedule_adjustments_3012_through_20261214103000_existing_motor
+schema_installation_status: approved_schedule_review_3012_through_20261214103000_existing_motor
 schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
-user_trial_status: targeted_schedule_adjustments_3012_user_trial
+user_trial_status: approved_schedule_review_3012_rektor_verified_ready_for_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-16 – Godkänd schemakontroll på 3012.** [Installation och rektorsprov](phases/05.2-schemamodul/05.2-SM-ANPASSA-SUMMARY.md). Ett nytt förslag stannade vid kontrollen av provdagar. När rektor kontrollerade det sparade schemat försvann den gamla varningen och knappen för krockarna. Version 58 låg kvar med 113 pass, 18 datumändringar och sju provbokningar.
 
 **2026-12-15 – Anpassa sparat schema på 3012.** [Plan](phases/05.2-schemamodul/05.2-SM-ANPASSA-PLAN.md) och [verifiering](phases/05.2-schemamodul/05.2-SM-ANPASSA-SUMMARY.md). Alla 113 pass, 18 tidigare datumändringar och sju prov i helårsutkast 56 kan behållas enligt förhandsgranskningen. I separat skyddad skola sparade rektor salbyten och enskilda datumändringar. Användarprov återstår.
 
