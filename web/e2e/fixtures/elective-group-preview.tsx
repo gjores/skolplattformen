@@ -17,7 +17,11 @@ const electiveGroup: TjanstTeachingGroup = { sourceKind: 'teaching_group', sourc
   name: 'Spanska gemensam', groupId: eid(13), blockId: eid(10), optionId: eid(11), subjectCode: 'MODO', levelCode: 'MODO1000X', language: 'es', groupRevision: 1,
   classIds: [eid(2), eid(5)], sourceRefs: [source(), { ...source(), classId: eid(5), className: 'NA26', sourceKey: `class_timplan:${eid(5)}:${year}:block:mosp`, frameSourceKey: `class_timplan:${eid(5)}:${year}:block:mosp` }], needHt: 2700, needVt: 2700, needBasis: 'terms', stale: false };
 // A common group has no block, sources or fixed course, and carries its classes by id.
-const group: TjanstTeachingGroup = new URLSearchParams(location.search).has('study') ? { ...electiveGroup, sourceKind: 'study_group', sourceKey: `study_group:${eid(13)}:${year}`, blockId: null, optionId: null, subjectCode: null, levelCode: null, language: null, sourceRefs: [] } : electiveGroup;
+const params = new URLSearchParams(location.search);
+const group: TjanstTeachingGroup = params.has('study') ? { ...electiveGroup, sourceKind: 'study_group', sourceKey: `study_group:${eid(13)}:${year}`, blockId: null, optionId: null, subjectCode: null, levelCode: null, language: null, sourceRefs: [],
+  ...(params.has('sva') && { name: 'SvA gemensam', label: 'Svenska som andraspråk nivå 1', subjectCode: 'SVEA', levelCode: 'SVEA1000X',
+    svenska: { forecast: 8, reservedSeats: 12, simultaneousSetId: eid(66) } }),
+} : electiveGroup;
 const version: TjanstVersion = { id: eid(70), versionNo: 1, status: 'draft', contentHash: HASH, basedOnVersionId: null, publishedAt: null, publishedByName: null };
 const teachers = [{ personId: eid(80), displayName: 'Anna Prov', draft: false, shareHere: null }, { personId: eid(81), displayName: 'Bertil Prov', draft: false, shareHere: null }];
 const initial: TjanstPlanRead = { contractVersion: 'tjanst_v1', unitId: eid(1), schoolName: 'Provskolan', schoolYear: year, revision: 1, version, versions: [version], teachers,

@@ -5,7 +5,8 @@ import { PROGRAMPLAN_LANGUAGES } from './programplan-languages.ts';
  * with inclusive dates. Administrative classes are never changed here. No export is claimed. */
 export type StudyGroupCourse = { subjectCode: string; subjectVersion: number; itemCode: string; points: number; languageCode: string | null };
 export type StudyGroupOrigin = { kind: 'valplan'; valplanId: string; courseId: string } | { kind: 'classes' } | { kind: 'manual' };
-export type SwedishGroupPlanning = { forecast: number | null };
+/** Local planning data. A simultaneous series links lesson times, not pupil membership or parallelSetId. */
+export type SwedishGroupPlanning = { forecast: number | null; reservedSeats?: number; simultaneousSetId?: string };
 export type StudyGroup = {
   id: string; unitId: string; schoolYear: number; name: string; startsOn: string; endsOn: string; course: StudyGroupCourse | null;
   minutesHt: number; minutesVt: number; parallelSetId: string; classIds: string[]; origin: StudyGroupOrigin; revision: number; active: boolean;
@@ -83,8 +84,12 @@ export function isSwedishSubjectLevel(subjectCode: unknown, itemCode: unknown): 
 }
 
 export function parseSwedishGroupPlanning(value: unknown): SwedishGroupPlanning {
-  const r = shape(value, ['forecast']);
-  return { forecast: r.forecast === null ? null : integer(r.forecast, 1, 999) };
+  const r = shape(value, ['forecast'], ['reservedSeats', 'simultaneousSetId']);
+  return {
+    forecast: r.forecast === null ? null : integer(r.forecast, 1, 999),
+    ...(Object.hasOwn(r, 'reservedSeats') && { reservedSeats: integer(r.reservedSeats, 1, 999) }),
+    ...(Object.hasOwn(r, 'simultaneousSetId') && { simultaneousSetId: uuid(r.simultaneousSetId) }),
+  };
 }
 
 export function parseStudyGroupMembership(value: unknown): StudyGroupMembership {

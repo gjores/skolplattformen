@@ -23,7 +23,7 @@ function Example() {
   const blocked = useHasUnsaved('navigation-block:');
   if (query.get('vy') === 'start') return <TaskContext.Provider value={{ ...props, scopeKey: 'example', today: '2026-12-14' }}><StartActions identityKey={null}/></TaskContext.Provider>;
   if (query.get('vy') === 'elevmottagande') return <TaskContext.Provider value={{ ...props, today: '2026-12-14', scopeKey: 'test' }}>
-    <PupilIntakeWorkspace {...props} onRegister={() => {}} />
+    <PupilIntakeWorkspace {...props} onRegister={() => {}} onGroups={(unitId, year) => { document.title = `Grupper ${unitId} ${year}`; }} />
   </TaskContext.Provider>;
   if (!open) return <p>Åter i Förbered</p>;
   return <Dialog open onOpenChange={visible => { if (!visible && !blocked) setOpen(false); }}>

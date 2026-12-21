@@ -1,5 +1,5 @@
 import { ProgramplanContractError } from './programplan-catalog.ts';
-import { STUDY_GROUP_MEMBER_SOURCES, parseStudyGroup, parseStudyGroupMembership, parseSwedishGroupPlanning, type StudyGroup, type StudyGroupMembership, type StudyGroupMemberSource } from './study-group-model.ts';
+import { STUDY_GROUP_MEMBER_SOURCES, parseStudyGroup, parseStudyGroupMembership, parseSwedishGroupPlanning, type StudyGroup, type StudyGroupMembership, type StudyGroupMemberSource, type SwedishGroupPlanning } from './study-group-model.ts';
 
 /** Wire contract for /api/undervisningsgrupper. Memberships and pupils only include what the actor may see. */
 export const STUDY_GROUP_CONTRACT_VERSION = 'study_group_v1' as const;
@@ -9,7 +9,7 @@ export type StudyGroupScope = { unitId: string; schoolYear: number };
 export type StudyGroupPupil = { id: string; name: string; classIds: string[] };
 export type SwedishStudyGroupSource = { classId: string; sourceKey: string };
 export type SwedishStudyGroupSourceRead = SwedishStudyGroupSource & { level: 1 | 2 | 3; needHt: number; needVt: number; groupIds: string[] };
-export type SwedishStudyGroupPlan = { groupId: string; expectedRevision: number; name: string; forecast: number | null; subjectCode: 'SVEN' | 'SVEA'; classIds: string[] };
+export type SwedishStudyGroupPlan = SwedishGroupPlanning & { groupId: string; expectedRevision: number; name: string; subjectCode: 'SVEN' | 'SVEA'; classIds: string[] };
 export type StudyGroupRead = StudyGroupScope & { contractVersion: typeof STUDY_GROUP_CONTRACT_VERSION; groups: StudyGroup[]; memberships: StudyGroupMembership[]; pupils: StudyGroupPupil[]; classes: { id: string; name: string }[]; svenskaSources?: SwedishStudyGroupSourceRead[] };
 export type StudyGroupSave = Omit<StudyGroup, 'unitId' | 'schoolYear' | 'revision' | 'active' | 'svenska'> & { expectedRevision: number };
 export type StudyGroupMemberInput = { pupilId: string; startsOn: string; endsOn: string; source: StudyGroupMemberSource; sourceRef: string | null };
@@ -58,6 +58,14 @@ export function parseStudyGroupRead(value: unknown, scope: StudyGroupScope): Stu
   const groups = list(r.groups, 5000).map(parseStudyGroup), memberships = list(r.memberships, 100000).map(parseStudyGroupMembership);
   const ids = new Set(groups.map(g => g.id));
   if (ids.size !== groups.length || groups.some(g => g.unitId !== scope.unitId || g.schoolYear !== scope.schoolYear) || memberships.some(m => !ids.has(m.groupId))) bad();
+  const setLevels = new Map<string, string>();
+  for (const group of groups) {
+    const set = group.svenska?.simultaneousSetId;
+    if (!group.active || !set) continue;
+    const level = group.course!.itemCode.slice(4);
+    if (setLevels.has(set) && setLevels.get(set) !== level) bad();
+    setLevels.set(set, level);
+  }
   const pupils = list(r.pupils, 100000).map(p => {
     const x = shape(p, ['id', 'name', 'classIds']);
     if (typeof x.name !== 'string' || !x.name.trim() || x.name.length > 240) bad();
@@ -84,12 +92,13 @@ function parseSwedishSource(value: unknown): SwedishStudyGroupSource {
   return { classId, sourceKey: r.sourceKey };
 }
 function parseSwedishPlan(value: unknown): SwedishStudyGroupPlan {
-  const r = shape(value, ['groupId', 'expectedRevision', 'name', 'forecast', 'subjectCode', 'classIds']);
-  if (typeof r.name !== 'string' || !r.name.trim() || r.name.length > 200 || r.subjectCode !== 'SVEN' && r.subjectCode !== 'SVEA') bad();
-  const classIds = list(r.classIds, 500).map(uuid);
+  const { groupId, expectedRevision, name, subjectCode, classIds: classes, ...planning } = shape(value,
+    ['groupId', 'expectedRevision', 'name', 'forecast', 'subjectCode', 'classIds'], ['reservedSeats', 'simultaneousSetId']);
+  if (typeof name !== 'string' || !name.trim() || name.length > 200 || subjectCode !== 'SVEN' && subjectCode !== 'SVEA') bad();
+  const classIds = list(classes, 500).map(uuid);
   if (!classIds.length || new Set(classIds).size !== classIds.length) bad();
-  return { groupId: uuid(r.groupId), expectedRevision: integer(r.expectedRevision, 0, 2147483645), name: r.name.trim(),
-    forecast: parseSwedishGroupPlanning({ forecast: r.forecast }).forecast, subjectCode: r.subjectCode, classIds };
+  return { groupId: uuid(groupId), expectedRevision: integer(expectedRevision, 0, 2147483645), name: name.trim(),
+    ...parseSwedishGroupPlanning(planning), subjectCode, classIds };
 }
 function parseSave(value: unknown): StudyGroupSave {
   const r = shape(value, ['id', 'expectedRevision', 'name', 'startsOn', 'endsOn', 'course', 'minutesHt', 'minutesVt', 'parallelSetId', 'classIds', 'origin']);
@@ -113,6 +122,9 @@ function parsePayload(action: StudyGroupAction, value: unknown): StudyGroupPaylo
     const classes = new Set(sources.map(source => source.classId)), covered = new Set(groups.flatMap(group => group.classIds));
     if (!sources.length || !groups.length || classes.size !== sources.length || new Set(groups.map(group => group.groupId)).size !== groups.length
       || classes.size !== covered.size || [...covered].some(id => !classes.has(id))) bad();
+    const setSizes = new Map<string, number>();
+    for (const { simultaneousSetId: set } of groups) if (set) setSizes.set(set, (setSizes.get(set) ?? 0) + 1);
+    if ([...setSizes.values()].some(size => size < 2)) bad();
     return { action, payload: { sources, groups } };
   }
   if (action === 'retire_group') { const r = shape(value, ['groupId', 'expectedRevision']); return { action, payload: { groupId: uuid(r.groupId), expectedRevision: integer(r.expectedRevision, 1, 2147483645) } }; }
@@ -137,9 +149,11 @@ export function parseStudyGroupReply(value: unknown, command: StudyGroupCommand)
   const expectedGroup = command.action === 'save_group' ? command.payload.id : command.action === 'retire_group' || command.action === 'add_members' ? command.payload.groupId : null;
   if (expectedGroup && receipt.groupId !== expectedGroup || 'membershipId' in command.payload && receipt.membershipId !== command.payload.membershipId) bad();
   const read = parseStudyGroupRead(r.read, command);
-  if (command.action === 'organize_swedish' && command.payload.groups.some(plan => {
+  // On replay only the receipt is historical. The read reflects current revisions and pupil access.
+  if (command.action === 'organize_swedish' && !receipt.replayed && command.payload.groups.some(plan => {
     const group = read.groups.find(g => g.id === plan.groupId);
     return !group?.active || !group.svenska || group.svenska.forecast !== plan.forecast || group.course?.subjectCode !== plan.subjectCode
+      || group.svenska.reservedSeats !== plan.reservedSeats || group.svenska.simultaneousSetId !== plan.simultaneousSetId
       || group.classIds.length !== plan.classIds.length || plan.classIds.some(id => !group.classIds.includes(id));
   })) bad();
   return { receipt, read };

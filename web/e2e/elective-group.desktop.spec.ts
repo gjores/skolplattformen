@@ -1,6 +1,15 @@
 // Komponentprov med syntetiskt årsstöd, inte bevis för SQL eller serverbehörighet.
 import { test, expect } from '@playwright/test';
 const URL = '/e2e/fixtures/elective-group-preview.html';
+test('en gemensam SvA-grupp bemannas på prognos', async ({ page }) => {
+  await page.goto(`${URL}?study&sva`);
+  await expect(page.getByText('Prognos · 8 elever · 12 reserverade platser · Gemensam start')).toBeVisible();
+  await page.getByRole('button', { name: /^Anna Prov, SvA gemensam:/ }).click();
+  await expect(page.getByText('Sparat · Anna Prov', { exact: true })).toBeVisible();
+  const rows = JSON.parse((await page.getByTestId('data').textContent())!);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].classIds).toHaveLength(2);
+});
 test('en gemensam grupp tilldelas en gång med ett klick och kan ångras på raden', async ({ page }) => {
   await page.goto(URL);
   await expect(page.getByRole('table')).toHaveCount(1);

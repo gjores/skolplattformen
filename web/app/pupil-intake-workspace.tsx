@@ -329,6 +329,10 @@ export default function PupilIntakeWorkspace({ context, epoch, schoolYear, setup
               <Button variant="outline" type="button" onClick={event => { rememberFocus(event); openTimetable(klass); }}><Layers aria-hidden="true" />
                 {klass.timetable ? `Visa timplan för ${klass.name}` : `Koppla timplan för ${klass.name}`}</Button>}
           </li>)}</ul>
+          {!embedded && onGroups && roster.classes.length > 0 && <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" disabled={loading || busy} onClick={() => onGroups(unitId, schoolYear)}>Öppna undervisningsgrupper för Svenska/SvA</Button>
+            <p className="text-sm text-muted-foreground">Fördela elever med bekräftat svenskämne i de planerade grupperna.</p>
+          </div>}
           {embedded && !loading && <p className="text-sm">{!roster.canAllocate ? 'Du kan läsa klasserna i ditt uppdrag. Be en behörig rektor eller administratör att fördela eleverna.'
             : rows.some(canPlace) ? 'Markera de elever som ska fördelas. Du väljer själv målklass och startdatum före granskningen.'
             : rows.some(row => row.classification === 'unplaced') ? 'De elever som saknar klass kan inte fördelas här. Kontrollera skolplaceringens giltighet och vem som ansvarar för klassuppgiften.'

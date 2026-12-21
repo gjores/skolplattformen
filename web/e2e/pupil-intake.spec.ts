@@ -146,6 +146,15 @@ test('Okänt sparresultat behöver kontrolleras före återgång', async ({ page
   expect(state.actions[2]).toMatchObject({ commandId: state.receipt!.commandId });
 });
 
+test('genvägen till grupper för Svenska/SvA använder mottagandets skola och läsår', async ({ page }) => {
+  const state = await mock(page);
+  await page.goto(path + '?vy=elevmottagande&skola=' + id(1) + '&kull=' + id(3));
+  await page.getByRole('button', { name: 'Öppna undervisningsgrupper för Svenska/SvA' }).click();
+  await expect(page).toHaveTitle(`Grupper ${id(1)} 2026`);
+  expect(state.actions).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('Läsbehörighet, saknad klass och fel skola ger inga fördelningsåtgärder', async ({ page }) => {
   const state = await mock(page);
   state.roster.canAllocate = false;

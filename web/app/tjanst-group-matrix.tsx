@@ -18,6 +18,15 @@ import { formatTime, type TjanstTermView } from './tjanst-service-summary';
 const total = (value: { ht: number; vt: number }, term: TjanstTermView) => term === 'ht' ? value.ht : term === 'vt' ? value.vt : value.ht + value.vt;
 const groupClassNames = (data: TjanstPlanRead, group: TjanstTeachingGroup) => [...new Set(group.sourceRefs.length ? group.sourceRefs.map(source => source.className) : group.classIds.map(id => data.classes.find(c => c.classId === id)?.name ?? ''))].filter(Boolean).join(', ');
 const known = (group: TjanstTeachingGroup) => group.needHt === null || group.needVt === null ? null : { ht: group.needHt, vt: group.needVt };
+function SwedishPlanning({ group }: { group: TjanstTeachingGroup }) {
+  const plan = group.svenska;
+  if (!plan) return null;
+  return <small>{[
+    plan.forecast != null && `Prognos · ${plan.forecast} elever`,
+    plan.reservedSeats && `${plan.reservedSeats} reserverade platser`,
+    plan.simultaneousSetId && 'Gemensam start',
+  ].filter(Boolean).join(' · ') || 'Kända deltagare'}</small>;
+}
 export function teachingGroupEntries(data: TjanstPlanRead, filter: TjanstFilter, term: TjanstTermView, keepSource?: string) {
   return (data.groups ?? []).map(group => ({ group, need: group, rows: data.rows.filter(row => row.sourceKey === group.sourceKey),
     cov: coverage(group.sourceKey, known(group), data.rows, data.joints, data.sharing) })).filter(entry => {
@@ -173,7 +182,7 @@ export default function TjanstGroupMatrix({ data, teachers, filter, term, editab
   const actionsEntry = actions ? entryFor(actions.sourceKey) : null;
   const bodyRows = <>{inMatrix && entries.length > 0 && <tr className="tjanst-class-summary"><th colSpan={5 + teachers.length} scope="rowgroup">Undervisningsgrupper {onOpenBlocks && <Button variant="ghost" onClick={onOpenBlocks}>Hantera grupper</Button>}</th></tr>}
     {entries.map(({ group, rows, cov }, rowIndex) => <tr data-group-row={rowIndex} key={group.groupId}><th scope="row" className="tjanst-first"><strong>{group.name}</strong><small>{onOpenCourse && (group.levelCode ?? group.subjectCode) ? <button type="button" className="tjanst-course tjanst-linklike" onClick={() => onOpenCourse((group.levelCode ?? group.subjectCode)!)}>{group.label}</button> : group.label} · {groupClassNames(data, group)}</small>
-        {group.svenska?.forecast != null && <small>Prognos · {group.svenska.forecast} elever</small>}
+        <SwedishPlanning group={group}/>
         {group.stale && <p>Underlaget behöver stämmas av. {onReviewGroup && group.sourceKind === 'study_group' &&
           <Button type="button" variant="outline" disabled={busy} data-focus-key={`tjanst-group-${group.sourceKey}`} onClick={() => onReviewGroup(group.sourceKey)}>Granska {group.name}</Button>}</p>}{rows.filter(row => row.personId !== null).length > 1 && <Button variant="ghost" disabled={!editable || busy} onClick={event => { origin.current = event.currentTarget; setSharing(group.sourceKey); }}>Delning och betyg</Button>}
         <div className="tjanst-row-feedback"><output>{shownFeedback?.sourceKey === group.sourceKey ? shownFeedback.text : ''}</output>{undoCurrent && undo?.row.sourceKey === group.sourceKey && <Button variant="ghost" disabled={!editable || busy} onClick={() => void undoLast()}>Ångra</Button>}</div>
@@ -193,7 +202,7 @@ export default function TjanstGroupMatrix({ data, teachers, filter, term, editab
   return <section className="tjanst-group-workspace" aria-label="Undervisningsgrupper" aria-busy={busy}>
     <header className="elective-heading"><div><h3>Undervisningsgrupper</h3><p>Varje grupp bemannas en gång, även när eleverna kommer från flera klasser.</p></div>{onOpenBlocks && <Button variant="outline" onClick={onOpenBlocks}>Hantera grupper</Button>}</header>
     {phone && dirty && <p>Du har en osparad gruppändring. Återgå till datorläget för att fortsätta redigera.</p>}
-    {!entries.length ? <p>Inga undervisningsgrupper matchar filtret.</p> : phone ? <div className="elective-list">{entries.map(({ group, cov }) => <article className="elective-card" key={group.groupId}><h4>{group.name}</h4><p>{group.label} · {groupClassNames(data, group)}</p>{group.svenska?.forecast != null && <p>Prognos · {group.svenska.forecast} elever</p>}<p>{coverageText(total(cov.covered, term), known(group) ? total(known(group)!, term) : null)}</p>{data.rows.filter(row => row.sourceKey === group.sourceKey).map(row => <p key={row.id}>{name(row.personId)} · {formatTime(total(rowTime(row, data.joints), term))}</p>)}</article>)}</div>
+    {!entries.length ? <p>Inga undervisningsgrupper matchar filtret.</p> : phone ? <div className="elective-list">{entries.map(({ group, cov }) => <article className="elective-card" key={group.groupId}><h4>{group.name}</h4><p>{group.label} · {groupClassNames(data, group)}</p><SwedishPlanning group={group}/><p>{coverageText(total(cov.covered, term), known(group) ? total(known(group)!, term) : null)}</p>{data.rows.filter(row => row.sourceKey === group.sourceKey).map(row => <p key={row.id}>{name(row.personId)} · {formatTime(total(rowTime(row, data.joints), term))}</p>)}</article>)}</div>
     : <div className="tjanst-matrix-scroll"><table className="tjanst-matrix"><caption className="sr-only">Bemanning av undervisningsgrupper</caption><thead><tr><th scope="col" className="tjanst-first">Undervisningsgrupp · klass</th><th scope="col" className="tjanst-num">Behov</th><th scope="col" className="tjanst-num">Fördelat</th><th scope="col" className="tjanst-num">Avvikelse</th>{teachers.map(teacher => <th scope="col" className="tjanst-teacher" key={teacher.personId}>{teacher.displayName}</th>)}<th scope="col">Vakant</th></tr></thead><tbody>
       {bodyRows}
     </tbody></table></div>}

@@ -19,6 +19,7 @@ type Source = NonNullable<StudyGroupRead['svenskaSources']>[number];
 type Level = Source['level'];
 type GroupDraft = {
   groupId: string; expectedRevision: number; name: string; forecast: string | null; subjectCode: Subject; classIds: string[];
+  reservedSeats: string; simultaneousSetId?: string;
 };
 type Draft = { level: Level; classIds: string[]; groups: GroupDraft[] };
 type Failure = { message: string; reload?: true };
@@ -33,24 +34,31 @@ const className = (read: StudyGroupRead, classId: string) => read.classes.find(i
 
 function fromGroup(group: StudyGroup, fallbackClassIds: string[]): GroupDraft {
   return { groupId: group.id, expectedRevision: group.revision, name: group.name,
+    reservedSeats: String(group.svenska?.reservedSeats ?? ''), simultaneousSetId: group.svenska?.simultaneousSetId,
     forecast: group.svenska?.forecast == null ? null : String(group.svenska.forecast), subjectCode: subjectOf(group),
     classIds: group.classIds.length ? group.classIds : fallbackClassIds };
 }
 
 function newGroup(read: StudyGroupRead, level: Level, subjectCode: Subject, classIds: string[]): GroupDraft {
   const selection = classIds.length === 1 ? className(read, classIds[0]) : `${classIds.length} klasser`;
-  return { groupId: crypto.randomUUID(), expectedRevision: 0, subjectCode, classIds,
+  return { groupId: crypto.randomUUID(), expectedRevision: 0, subjectCode, classIds, reservedSeats: '',
     name: `${SUBJECTS[subjectCode]} nivå ${level} · ${selection}`.slice(0, 200), forecast: '' };
 }
 
 function includeLinkedClasses(read: StudyGroupRead, draft: Draft, selectedClassIds: string[]): Draft {
   const sources = levelSources(read, draft.level);
   const classIds = new Set(selectedClassIds), groupIds = new Set<string>();
-  // A group shared by classes has one identity and must be edited along with all its linked classes.
+  // Both shared groups and common start times can connect several classes.
+  const series = new Map<string, string[]>();
+  for (const group of read.groups) {
+    const key = group.svenska?.simultaneousSetId;
+    if (group.active && key) series.set(key, [...(series.get(key) ?? []), group.id]);
+  }
   let foundClass = true;
   while (foundClass) {
     foundClass = false;
     for (const source of sources) if (classIds.has(source.classId)) for (const id of source.groupIds) groupIds.add(id);
+    for (const ids of series.values()) if (ids.some(id => groupIds.has(id))) for (const id of ids) groupIds.add(id);
     for (const source of sources) if (!classIds.has(source.classId) && source.groupIds.some(id => groupIds.has(id))) {
       classIds.add(source.classId);
       foundClass = true;
@@ -68,6 +76,11 @@ function newDraft(read: StudyGroupRead, level: Level, initialClassId?: string): 
   return includeLinkedClasses(read, { level, classIds: [], groups: [] }, initialSource ? [initialSource.classId] : []);
 }
 
+function setStart(groups: GroupDraft[], together: boolean): GroupDraft[] {
+  const simultaneousSetId = together ? groups.find(group => group.simultaneousSetId)?.simultaneousSetId ?? crypto.randomUUID() : undefined;
+  return groups.map(group => ({ ...group, simultaneousSetId }));
+}
+
 function validate(draft: Draft, sources: Source[]): string | null {
   if (!draft.classIds.length) return 'Välj minst en klass.';
   if (draft.classIds.length > 500 || draft.groups.length > 500) return 'Spara högst 500 klasser och 500 grupper åt gången.';
@@ -75,6 +88,7 @@ function validate(draft: Draft, sources: Source[]): string | null {
   for (const group of draft.groups) {
     if (!group.name.trim() || !group.classIds.length) return 'Ange namn och välj klasser för varje grupp.';
     if (group.forecast !== null && (!/^\d+$/u.test(group.forecast) || Number(group.forecast) < 1 || Number(group.forecast) > 999)) return 'Ange ett beräknat elevantal mellan 1 och 999 för varje prognosgrupp.';
+    if (group.reservedSeats && (!/^\d+$/u.test(group.reservedSeats) || Number(group.reservedSeats) < 1 || Number(group.reservedSeats) > 999)) return 'Ange 1–999 reserverade platser eller lämna fältet tomt.';
     const needs = sources.filter(source => group.classIds.includes(source.classId));
     if (new Set(needs.map(s => `${s.needHt}/${s.needVt}`)).size > 1) return 'Klasser med olika undervisningstid behöver skilda grupper.';
   }
@@ -154,7 +168,11 @@ export default function SwedishGroupOrganization({ unitId, schoolYear, initialCl
     try {
       const command = parseStudyGroupCommand({ contractVersion: 'study_group_v1', commandId: crypto.randomUUID(), unitId, schoolYear, action: 'organize_swedish', payload: {
         sources: sources.filter(source => draft.classIds.includes(source.classId)).map(({ classId, sourceKey }) => ({ classId, sourceKey })),
-        groups: draft.groups.map(group => ({ ...group, name: group.name.trim(), forecast: group.forecast === null ? null : Number(group.forecast) })),
+        groups: draft.groups.map(({ reservedSeats, simultaneousSetId, ...group }) => ({
+          ...group, name: group.name.trim(), forecast: group.forecast === null ? null : Number(group.forecast),
+          ...(reservedSeats && { reservedSeats: Number(reservedSeats) }),
+          ...(simultaneousSetId && draft.groups.some(other => other.groupId !== group.groupId && other.simultaneousSetId === simultaneousSetId) && { simultaneousSetId }),
+        })),
       } });
       void save(command);
     } catch { setError({ message: 'Klassernas underlag gick inte att kontrollera. Hämta aktuellt läge och försök igen.', reload: true }); }
@@ -169,6 +187,10 @@ export default function SwedishGroupOrganization({ unitId, schoolYear, initialCl
     && group.classIds.every(id => draft.classIds.includes(id))) ?? [];
   const groupCount = (groupId: string) => new Set(read?.memberships.filter(m => m.groupId === groupId).map(m => m.pupilId)).size;
   const classesWithoutSwedish = draft?.classIds.filter(id => !draft.groups.some(group => group.subjectCode === 'SVEN' && group.classIds.includes(id))) ?? [];
+  const firstSet = draft?.groups[0]?.simultaneousSetId;
+  const together = Boolean(firstSet && draft?.groups.every(group => group.simultaneousSetId === firstSet));
+  const partial = !together && draft?.groups.some(group => group.simultaneousSetId);
+  const sameTime = new Set(sources.filter(source => draft?.classIds.includes(source.classId)).map(s => `${s.needHt}/${s.needVt}`)).size === 1;
   function addGroup(subjectCode: Subject, classIds: string[]) {
     if (!draft || !read) return;
     update({ ...draft, groups: [...draft.groups, newGroup(read, draft.level, subjectCode, classIds)] });
@@ -177,7 +199,7 @@ export default function SwedishGroupOrganization({ unitId, schoolYear, initialCl
   return <Dialog open onOpenChange={open => { if (!open) void close(); }}>
     <DialogContent className="valplan-workspace max-h-[90dvh] overflow-y-auto sm:max-w-3xl" showCloseButton={false}>
       <DialogTitle>Organisera Svenska/SvA</DialogTitle>
-      <DialogDescription>Planera undervisningsgrupper för en nivå. Använd beräknat elevantal när eleverna ännu inte är placerade.</DialogDescription>
+      <DialogDescription>Välj klasser och planera grupper även utan elever eller studieplaner. Bemanna sedan grupperna i Tjänstefördelning.</DialogDescription>
       {!read && !loadError && !mfa && <output>Hämtar undervisningsunderlag…</output>}
       {loadError && <div className="valplan-alert" role="alert"><p>Undervisningsunderlaget kunde inte hämtas.</p><Button variant="outline" onClick={() => void reload()}>Försök igen</Button></div>}
       {read && !draft && <p className="empty-state">Läsåret saknar klasser med en kopplad Svenska/SvA-rad i timplanen.</p>}
@@ -199,6 +221,12 @@ export default function SwedishGroupOrganization({ unitId, schoolYear, initialCl
           </fieldset>
           {draft.classIds.length > 0 && <fieldset className="grid min-w-0 gap-3">
             <legend className="font-semibold">Undervisningsgrupper att bemanna</legend>
+            {!draft.groups.length && (sameTime ? <div className="valplan-actions">
+              <Button type="button" variant="outline" onClick={() => update({ ...draft, groups: [
+                ...draft.classIds.map(id => newGroup(read, draft.level, 'SVEN', [id])),
+                newGroup(read, draft.level, 'SVEA', draft.classIds),
+              ] })}>Svenska per klass och gemensam SvA</Button>
+            </div> : <p className="validation-warning">Klasserna har olika undervisningstid. Skapa skilda SvA-grupper.</p>)}
             <div className="valplan-actions">
               <Button type="button" variant="outline" onClick={() => addGroup('SVEN', draft.classIds)}>Lägg till svenskgrupp</Button>
               {classesWithoutSwedish.length > 1 && <Button type="button" variant="outline" onClick={() => update({ ...draft,
@@ -210,6 +238,13 @@ export default function SwedishGroupOrganization({ unitId, schoolYear, initialCl
               const group = knownGroups.find(candidate => candidate.id === event.target.value);
               if (group) update({ ...draft, groups: [...draft.groups, fromGroup(group, draft.classIds)] });
             }}><NativeSelectOption value="">Välj grupp</NativeSelectOption>{knownGroups.map(group => <NativeSelectOption key={group.id} value={group.id}>{group.name} · {groupCount(group.id)} placerade</NativeSelectOption>)}</NativeSelect></div>}
+            {draft.groups.length > 1 && <label className="valplan-check">
+              <input type="checkbox" checked={together} onChange={event => update({ ...draft, groups: setStart(draft.groups, event.target.checked) })}/>
+              <span>Lägg alla grupper samtidigt<small>Varje motsvarande pass får samma starttid. Grupperna behöver olika lärare och salar.</small></span>
+            </label>}
+            {partial && <div className="valplan-actions"><p>Vissa grupper har redan gemensam start. Kryssa i för att samla alla i en serie.</p>
+              <Button type="button" variant="outline" onClick={() => update({ ...draft, groups: setStart(draft.groups, false) })}>Ta bort gemensam start</Button></div>}
+            {!!draft.groups.length && <p className="valplan-muted">Reservera platser om salen behöver extra utrymme. Schemat räknar med det högsta av prognos, reserverade platser och antal placerade elever.</p>}
             <div className="valplan-group-board">{draft.groups.map(group => {
               const field = `${id}-${group.groupId}`;
               const placed = groupCount(group.groupId);
@@ -225,7 +260,9 @@ export default function SwedishGroupOrganization({ unitId, schoolYear, initialCl
                   <NativeSelectOption value="forecast">Prognos</NativeSelectOption><NativeSelectOption value="known">Kända deltagare</NativeSelectOption>
                 </NativeSelect></div>
                 {group.forecast !== null && <label htmlFor={`${field}-forecast`}>Beräknat elevantal<Input id={`${field}-forecast`} type="number" inputMode="numeric" min={1} max={999} value={group.forecast} onChange={event => change({ forecast: event.target.value })}/></label>}
-                <p className="valplan-muted">{placed} placerade elever</p>
+                <label htmlFor={`${field}-seats`}>Reserverade platser<Input id={`${field}-seats`} type="number" inputMode="numeric" min={1} max={999} placeholder="Valfritt" value={group.reservedSeats} onChange={event => change({ reservedSeats: event.target.value })}/></label>
+                <p className="valplan-muted">{placed} placerade elever · Sal för minst {Math.max(placed, Number(group.forecast), Number(group.reservedSeats))} elever</p>
+                {partial && group.simultaneousSetId && <small>Gemensam start med {draft.groups.filter(g => g.groupId !== group.groupId && g.simultaneousSetId === group.simultaneousSetId).map(g => g.name).join(', ') || 'ingen annan grupp'}</small>}
                 {!linked.has(group.groupId) && <Button type="button" variant="outline" onClick={() => update({ ...draft, groups: draft.groups.filter(value => value.groupId !== group.groupId) })}>Ta bort grupp ur förslaget</Button>}
               </fieldset>;
             })}</div>

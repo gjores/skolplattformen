@@ -26,7 +26,8 @@ async function mock(page: Page, groups: StudyGroup[] = [], changes: Partial<Stud
           ...(old ?? group(0, plan.name)), id: plan.groupId, parallelSetId: old?.parallelSetId ?? plan.groupId, name: plan.name,
           classIds: plan.classIds, revision: plan.expectedRevision + 1, minutesHt: source.needHt, minutesVt: source.needVt,
           course: { subjectCode: plan.subjectCode, subjectVersion: 1, itemCode: `${plan.subjectCode}${source.level}000X`, points: 100, languageCode: null },
-          svenska: { forecast: plan.forecast },
+          svenska: { forecast: plan.forecast, ...(plan.reservedSeats && { reservedSeats: plan.reservedSeats }),
+            ...(plan.simultaneousSetId && { simultaneousSetId: plan.simultaneousSetId }) },
         }];
       }
       state.svenskaSources = state.svenskaSources?.map(source => c.payload.sources.some(item => item.sourceKey === source.sourceKey)
@@ -144,4 +145,75 @@ test('Schemakontrollen öppnar rätt grupp och ändringsdatum bara för vald sko
     await expect(page.getByText(/Från schemakontrollen/u)).toHaveCount(0);
   }
   expect(m.writes).toEqual([]);
+});
+
+test('två klasser får gemensam SvA före eleverna och kan senare granskas och fyllas på med ett urval', async ({ page }) => {
+  const m = await mock(page, [], { pupils: [], svenskaSources: [source(id(20), 1), source(id(21), 1)] });
+  await page.goto(URL);
+  await page.getByRole('button', { name: 'Organisera Svenska/SvA' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('SA26A').check();
+  await dialog.getByLabel('SA26B').check();
+  await dialog.getByRole('button', { name: 'Svenska per klass och gemensam SvA' }).click();
+  await dialog.getByLabel('Lägg alla grupper samtidigt').check();
+  for (const [i, forecast] of [20, 20, 8].entries()) {
+    await dialog.getByLabel('Beräknat elevantal').nth(i).fill(String(forecast));
+    await dialog.getByLabel('Reserverade platser').nth(i).fill(i < 2 ? '24' : '12');
+  }
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Spara organisation' }).click();
+  await expect(page.getByText('Grupporganisationen är sparad.')).toBeVisible();
+  expect(m.state.memberships).toHaveLength(0);
+  const original = structuredClone(m.state.groups);
+  const [a, b, sva] = original;
+  expect(original.map(g => g.classIds)).toEqual([[id(20)], [id(21)], [id(20), id(21)]]);
+  expect(original.map(g => g.svenska?.reservedSeats)).toEqual([24, 24, 12]);
+  expect(sva.svenska?.simultaneousSetId).toBeTruthy();
+  expect(original.every(g => g.svenska?.simultaneousSetId === sva.svenska?.simultaneousSetId)).toBe(true);
+  await page.getByRole('button', { name: 'Ändra organisation' }).first().click();
+  await expect(dialog.getByLabel('Lägg alla grupper samtidigt')).toBeChecked();
+  await expect(dialog.getByLabel('Reserverade platser').last()).toHaveValue('12');
+  await dialog.getByRole('button', { name: 'Avbryt' }).click();
+
+  m.state.pupils = pupils;
+  const rows = pupils.map((p, i) => ({
+    pupilId: p.id, classId: p.classIds[0], startsOn: i === 1 ? '2027-09-10' : '2027-08-20', endsOn: '2028-06-30',
+    subject: i === 1 || i === 3 ? 'SVEA' : 'SVEN', source: i === 0 ? 'plan' : 'choice',
+    groupId: [a.id, sva.id, b.id, null][i], status: ['suggested', 'suggested', 'placed', 'assessment_pending'][i],
+  }));
+  m.state.memberships.push({ id: id(90), pupilId: pupils[2].id, groupId: b.id, startsOn: rows[2].startsOn, endsOn: b.endsOn, source: 'manual', sourceRef: null });
+  const previewToken = 'sha256:' + 'a'.repeat(64);
+  const saves: {commandId: string; pupilIds: string[]; previewToken: string}[] = [];
+  await page.route('**/api/undervisningsgrupper/svenska', route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'preview') return route.fulfill({ json: { previewToken, rows }, headers });
+    saves.push(body);
+    if (saves.length === 1) return route.fulfill({ status: 409, json: { code: 'conflict' }, headers });
+    if (saves.length === 2) {
+      m.state.memberships.push({ id: id(91), pupilId: pupils[1].id, groupId: sva.id, startsOn: rows[1].startsOn, endsOn: sva.endsOn, source: 'choice', sourceRef: null });
+      return route.fulfill({ status: 503, json: {}, headers });
+    }
+    return route.fulfill({ json: { commandId: body.commandId, pupilIds: body.pupilIds, replayed: true }, headers });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Fördela elever i Svenska/SvA' }).click();
+  await dialog.getByLabel('Tidigaste start').fill('2027-08-20');
+  await dialog.getByRole('button', { name: 'Hämta förslag' }).click();
+  await expect(dialog.getByText('Förslag 2 · Redan placerade 1 · Att följa upp 1')).toBeVisible();
+  await expect(dialog.getByText('Rektor behöver bekräfta målgruppen för SvA.')).toBeVisible();
+  await expect(dialog.getByText(/2027-09-10/)).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /Syntetisk Elev/ })).toHaveCount(2);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Placera valda elever (2)' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Underlaget har ändrats');
+  await dialog.getByRole('button', { name: 'Hämta förslag' }).click();
+  await dialog.getByRole('checkbox', { name: /Syntetisk Elev A/ }).uncheck();
+  await dialog.getByRole('button', { name: 'Placera valda elever (1)' }).click();
+  await dialog.getByRole('button', { name: 'Kontrollera sparstatus' }).click();
+  await expect(page.getByText(/En elev är placerad/)).toBeVisible();
+  expect(saves[1]).toEqual(saves[2]);
+  expect(saves[1]).toMatchObject({ previewToken, pupilIds: [pupils[1].id], classIds: [id(20), id(21)], on: '2027-08-20' });
+  expect(m.state.memberships).toHaveLength(2);
+  expect(m.state.groups).toEqual(original);
+  await expect(page.getByText('Prognos 8 · 1 placerad')).toBeVisible();
 });

@@ -17,6 +17,7 @@ import LegacyBlockRetirement from './legacy-block-retirement';
 import MfaStepUpNotice from './mfa-step-up';
 import { studyGroupFinishMembership } from './study-group-member-dialog';
 import SwedishGroupOrganization from './swedish-group-organization';
+import SwedishGroupPlacement from './swedish-group-placement';
 import './valplaner.css';
 
 export { default as StudyGroupMemberDialog } from './study-group-member-dialog';
@@ -64,6 +65,7 @@ function Workspace({ initialGroupId, initialOn, unitId, schoolYear, onSessionLos
   const [draft, setDraft] = useState<Draft | null>(null), [on, setOn] = useState(today), [adding, setAdding] = useState<string | null>(null), [courseFilter, setCourseFilter] = useState('');
   const [pickedPupils, setPickedPupils] = useState<string[]>([]);
   const [swedishOrganization, setSwedishOrganization] = useState<{ groupId?: string; trigger: HTMLButtonElement } | null>(null);
+  const [placementTrigger, setPlacementTrigger] = useState<HTMLButtonElement | null>(null);
   const [fromSchedule] = useState(() => {
     if (initialGroupId) return { groupId: initialGroupId, date: initialOn ?? today() };
     if (typeof window === 'undefined') return null;
@@ -133,6 +135,10 @@ function Workspace({ initialGroupId, initialOn, unitId, schoolYear, onSessionLos
     setSwedishOrganization(null);
     requestAnimationFrame(() => trigger?.focus());
   }
+  function closePlacement() {
+    setPlacementTrigger(null);
+    requestAnimationFrame(() => placementTrigger?.focus());
+  }
 
   function newGroup() {
     setError(null); setNotice(null); setDraft({ id: crypto.randomUUID(), revision: 0, name: '', startsOn: `${schoolYear}-07-01`, endsOn: `${schoolYear + 1}-06-30`, ht: '', vt: '', classIds: [], level: null, parallelSetId: crypto.randomUUID(), base: null, fetchPupils: true });
@@ -188,6 +194,8 @@ function Workspace({ initialGroupId, initialOn, unitId, schoolYear, onSessionLos
           {courseOptions.length > 0 && <label>Kurs<select value={courseFilter} onChange={e => setCourseFilter(e.target.value)}><option value="">Alla</option>{courseOptions.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
           {!draft && <div className="valplan-actions"><Button disabled={busy} onClick={newGroup}>Ny grupp</Button>
             {!!data.svenskaSources?.length && <Button variant="outline" disabled={busy || !!pending} onClick={event => setSwedishOrganization({ trigger: event.currentTarget })}>Organisera Svenska/SvA</Button>}
+            {data.svenskaSources?.some(source => source.groupIds.length) && <Button variant="outline" disabled={busy || !!pending}
+              onClick={event => setPlacementTrigger(event.currentTarget)}>Fördela elever i Svenska/SvA</Button>}
           </div>}
         </div>
         {mfa ? <MfaStepUpNotice message={error ?? 'Verifiering med engångskod krävs.'}/> : error && <div className="valplan-alert" role="alert"><p>{error}</p>
@@ -223,7 +231,8 @@ function Workspace({ initialGroupId, initialOn, unitId, schoolYear, onSessionLos
           <header><h3 ref={g.id === focusGroup?.id ? scheduleGroup : undefined} tabIndex={g.id === focusGroup?.id ? -1 : undefined}>{g.name}</h3>
             {g.id === focusGroup?.id && <span className="status-badge">{initialGroupId ? 'Berörd grupp' : 'Från schemakontrollen'} · Ändringar gäller från {on}</span>}
             <small>{g.startsOn} – {g.endsOn} · HT {formatTimplanMinutes(g.minutesHt) || '0'} · VT {formatTimplanMinutes(g.minutesVt) || '0'} h{g.classIds.length ? ` · ${classNames(g.classIds)}` : ''}</small>
-            {g.svenska ? <small>{forecast != null && `Prognos ${forecast} · `}{placed} placerade{forecast != null && placed > forecast ? ' · Över prognosen' : ''}</small> : <small>{members.length} elever</small>}
+            {g.svenska ? <small>{forecast != null && `Prognos ${forecast} · `}{placed} {placed === 1 ? 'placerad' : 'placerade'}{forecast != null && placed > forecast ? ' · Över prognosen' : ''}
+              {g.svenska.reservedSeats && ` · ${g.svenska.reservedSeats} reserverade platser`}{g.svenska.simultaneousSetId && ' · Gemensam start'}</small> : <small>{members.length} elever</small>}
           </header>
           {members.length ? <ul>{members.map(m => <li key={m.id}><span><strong>{pupilName(m.pupilId)}</strong><small>{SOURCE[m.source]}{m.endsOn < g.endsOn ? ` · till ${m.endsOn}` : ''}</small></span><div className="valplan-actions">
             {others.length > 0 && <label><span className="sr-only">Flytta {pupilName(m.pupilId)}</span><select value="" disabled={busy} onChange={e => { if (e.target.value) void send(command('move_member', { membershipId: m.id, toGroupId: e.target.value, on: clamp(on, others.find(o => o.id === e.target.value)!) }), `${pupilName(m.pupilId)} är flyttad.`); }}><option value="">Flytta till…</option>{others.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
@@ -248,6 +257,12 @@ function Workspace({ initialGroupId, initialOn, unitId, schoolYear, onSessionLos
       </section>)}
       <LegacyBlockRetirement unitId={unitId} schoolYear={schoolYear} onSessionLost={onSessionLost}/>
     </>}
+    {placementTrigger && data && <SwedishGroupPlacement data={data} initialOn={on} onClose={closePlacement} onSessionLost={onSessionLost}
+      onSaved={(count, date) => {
+        closePlacement(); setOn(date); setPickedPupils([]); setAdding(null); setCourseFilter('');
+        setNotice(`${count === 1 ? 'En elev är placerad' : count + ' elever är placerade'}. Kontrollera schemat med de nya deltagarna.`);
+        void refresh();
+      }}/>}
     {swedishOrganization && <SwedishGroupOrganization unitId={unitId} schoolYear={schoolYear} initialGroupId={swedishOrganization.groupId}
       onClose={closeSwedishOrganization} onSessionLost={onSessionLost} onSaved={read => {
         setData(read); setNotice('Grupporganisationen är sparad.'); closeSwedishOrganization();
