@@ -5,7 +5,7 @@ current_phase: "05.3"
 current_phase_name: Klassorganisation
 current_plan: "05.3-SVENSKA-SVA. Grupporganisation, bemanning och schemaläggning före studieplanerna med senare elevfördelning."
 status: in_progress
-stopped_at: "Svenska och SvA lokalt verifierade med syntetiska data. Installation och användarprov på 3012 återstår."
+stopped_at: "Svenska och SvA installerade på 3012. Rektorsvyer kontrollerade på 3012 och hela sparflödet med 48 syntetiska elever i samma bygge på 3015. Klart för eget prov."
 last_updated: "2026-12-21"
 last_activity: 2026-12-21
 last_activity_desc: "Tre grupper kunde planeras före antagning, få gemensamma starttider och behålla sitt schema när grupperna fylldes."
@@ -30,18 +30,18 @@ worker_status: calendar_installed_through_20261112141000_health_pass_after_sql_1
 worker_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_build_revision: 7dda9d75a612a5f08731ca9f74b5d9fed31f7683
 verification_ui_status: calendar_actual_pass_14_images_reviewed_1280_fixed
-schema_runtime_revision: 815318bdde37a9bf68dac74909512d872e52de99
-schema_candidate_revision: 815318bdde37a9bf68dac74909512d872e52de99
-schema_candidate_status: approved_schedule_review_clears_previous_errors_verified
+schema_runtime_revision: e089dcef0dc6b635db6051cde006aca054aff036
+schema_candidate_revision: e089dcef0dc6b635db6051cde006aca054aff036
+schema_candidate_status: swedish_groups_staffing_schedule_and_late_enrolment_verified
 schema_motor_contract_version: 5
 schema_motor_runtime_revision: c8042c2681538b0e1871b6dad406729988e222b9
-schema_installation_status: approved_schedule_review_3012_through_20261214103000_existing_motor
+schema_installation_status: swedish_groups_3012_through_20261221110000_existing_motor
 schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
-user_trial_status: approved_schedule_review_3012_rektor_verified_ready_for_user_trial
+user_trial_status: swedish_groups_3012_rektor_read_and_3015_isolated_writes_ready_for_user_trial
 milestone_name: milestone
 ---
 
-**2026-12-21 – Svenska och SvA före elevernas studieplaner.** [Plan](phases/05.3-klassorganisation/05.3-SVENSKA-SVA-PLAN.md) och [lokala prov](phases/05.3-klassorganisation/05.3-SVENSKA-SVA-SUMMARY.md). Organisera svenska per klass och gemensam SvA med valfri salreserv och gemensam start. Fördela elever efter granskning av bekräftade val eller gällande planer. Behåll fungerande grupper, tider och lärartilldelningar. Två migrationer tillkommer. Befintliga installationsuppgifter nedan är oförändrade.
+**2026-12-21 – Svenska och SvA före elevernas studieplaner.** [Plan](phases/05.3-klassorganisation/05.3-SVENSKA-SVA-PLAN.md) och [installation och rektorsprov](phases/05.3-klassorganisation/05.3-SVENSKA-SVA-SUMMARY.md). Båda migrationerna och det skyddade bygget är installerade på 3012. Rektor kunde förhandsgranska grupper på dator och telefon. Skolans 113 pass låg kvar i version 59. I en separat provskola på 3015 sparades tre tomma grupper, bemanning och schema före studieplanerna. Efter placering av 48 elever behölls samtliga 63 pass, tider, salar och lärare. Ingen publicering.
 
 **2026-12-16 – Godkänd schemakontroll på 3012.** [Installation och rektorsprov](phases/05.2-schemamodul/05.2-SM-ANPASSA-SUMMARY.md). Ett nytt förslag stannade vid kontrollen av provdagar. När rektor kontrollerade det sparade schemat försvann den gamla varningen och knappen för krockarna. Version 58 låg kvar med 113 pass, 18 datumändringar och sju provbokningar.
 
