@@ -127,12 +127,13 @@ Ett klick, lärarbyte, avancerade val och Ångra används på gruppbehov på sam
 
 ### Svenska och svenska som andraspråk
 
-Välj **Organisera Svenska/SvA** för ett läsår med en Gy25-timplan. Välj nivå och vilka klasser du organiserar tillsammans. Skapa grupper för Svenska och Svenska som andraspråk eller använd befintliga grupper för rätt ämne och nivå.
+Du kan planera, bemanna och schemalägga innan skolan har elevlistor eller individuella studieplaner. Klasserna behöver en kopplad Gy25-timplan med en gemensam rad för svenska och svenska som andraspråk (SvA).
 
-- Inför årskurs 1 kan du välja **Prognos** och ange förväntat elevantal per grupp. Du kan bemanna gruppen även före antagningen.
-- I årskurs 2 och 3 kan du använda grupper med kända deltagare. Välj rätt nivå för det aktuella läsåret.
-
-Spara organisationen. Bemanna gruppraderna som annan undervisning. Varje berörd klass får sin tid från timplanen via grupperna. En grupp som delas av flera klasser visas som ett behov. Följ upp tidigare lärartilldelningar på den gemensamma klassraden när de blir inaktuella.
+1. Kontrollera läsåret och välj **Organisera Svenska/SvA** i Tjänstefördelning eller Undervisningsgrupper. Välj nivå och de klasser som ska dela undervisning.
+2. Välj **Svenska per klass och gemensam SvA** när du börjar med tomma grupper. Två klasser får då tre grupper att bemanna. Klasser som delar grupp behöver samma undervisningstid per termin. Du kan också bygga grupperna en i taget eller välja en befintlig grupp för rätt ämne och nivå.
+3. Ange **Beräknat elevantal** för varje grupp med **Prognos**. Om du räknar med 20, 20 och 8 elever kan du exempelvis ange 24, 24 och 12 under **Reserverade platser**. Då får salarna marginal om fördelningen ändras. Grupperna är fortfarande tomma.
+4. Välj **Lägg alla grupper samtidigt** om motsvarande pass ska börja samtidigt hela terminen. Det kräver olika lärare och salar. Lämna rutan tom om till exempel en lärare ska undervisa båda svenskgrupperna.
+5. Välj **Spara organisation** och bemanna gruppraderna som annan undervisning. En grupp som delas av flera klasser visas som ett behov. Följ upp tidigare lärartilldelningar på den gemensamma klassraden när de blir inaktuella.
 
 Fyll på de planerade grupperna via [Undervisningsgrupper](./undervisningsgrupper.md#placera-elever-i-en-planerad-svenska--eller-sva-grupp) när elevunderlaget är klart.
 

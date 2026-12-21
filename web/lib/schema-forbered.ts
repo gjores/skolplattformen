@@ -44,8 +44,10 @@ export function schemaForbered({ kalla, villkor: v, las, provplan, provbokningsf
         n(kalla.fordelning.length, 'undervisning', 'undervisningar'), ...(obemannade ? [`${n(obemannade, 'undervisning', 'undervisningar')} utan lärare`] : [])],
       kontroll: [kalla.members.classesWithoutPupils.length || kalla.members.groupsWithoutMembers.length
         ? `Elever saknas för ${[kalla.members.classesWithoutPupils.length ? kalla.members.classesWithoutPupils.join(', ') : '', kalla.members.groupsWithoutMembers.length ? kalla.members.groupsWithoutMembers.join(', ') : ''].filter(Boolean).join(' och ')}. Kontrollera elevkrockar och kapacitet när deltagarna är kända.`
-        : kalla.members.svenskaPrognoser?.length ? 'Elevunderlaget innehåller prognoser.' : 'Elever finns för alla klasser och grupper.',
-        ...(kalla.members.svenskaPrognoser ?? []).map(row => `${row.title} · Prognos ${row.forecast} · ${row.known} registrerade${row.known > row.forecast ? ' · kontrollera salens kapacitet' : ''}`),
+        : kalla.members.svenskaPrognoser?.some(row => row.forecast !== null) ? 'Elevunderlaget innehåller prognoser.' : 'Elever finns för alla klasser och grupper.',
+        ...(kalla.members.svenskaPrognoser ?? []).map(row => [row.title, ...(row.forecast === null ? [] : [`Prognos ${row.forecast}`]),
+          ...(row.reservedSeats ? [`${row.reservedSeats} reserverade platser`] : []), `${row.known} registrerade`,
+          ...(row.known > Math.max(row.forecast ?? 0, row.reservedSeats ?? 0) ? ['kontrollera salens kapacitet'] : [])].join(' · ')),
         ...inaktuellaSvenskgrupper.map(title => `${title} · Se över gruppen i Tjänstefördelning efter ändringen av timplansunderlaget.`),
         ...(kalla.omitted.length ? [`${n(kalla.omitted.length, 'behov', 'behov')} i timplanen ger inget pass.`] : [])],
       saknas: (kalla.basis ? 0 : 1) + obemannade + inaktuellaSvenskgrupper.length,
@@ -54,13 +56,16 @@ export function schemaForbered({ kalla, villkor: v, las, provplan, provbokningsf
   // Lektioner och block: hur timplanens tid delas i pass.
   const valda = v.fordelning?.length ?? 0, begransade = kalla?.fordelning.filter(r => r.begransning).length ?? 0;
   const egnaBlock = v.block ?? [], blockStatus = kalla?.block ?? [], blockProblem = blockStatus.filter(b => b.status !== 'aktivt');
-  const lektioner = punkt('lektioner', 'Visa', [v.fordelning ?? [], v.minLessonMin, v.maxLessonMin, v.sameDay, v.timeBasis ?? null, v.egna.filter(r => r.typ === 'langd' || r.typ === 'antal'), egnaBlock], !kalla ? olast : {
+  const serier = kalla?.svenskaSerier ?? [], serieHinder = serier.filter(s => s.status === 'hinder');
+  const lektioner = punkt('lektioner', 'Visa', [v.fordelning ?? [], v.minLessonMin, v.maxLessonMin, v.sameDay, v.timeBasis ?? null, v.egna.filter(r => r.typ === 'langd' || r.typ === 'antal'), egnaBlock, ...serier], !kalla ? olast : {
     varden: [`${n(pass.length, 'pass', 'pass')} per vecka`, `Pass på ${v.minLessonMin}–${v.maxLessonMin} minuter`,
       v.sameDay === 'forbid' ? 'Samma ämne högst en gång per dag' : v.sameDay === 'avoid' ? 'Samma ämne samma dag undviks' : 'Samma ämne får ligga flera gånger samma dag',
       `${valda} av ${kalla.fordelning.length} undervisningar har valt lektionsantal`, n(egnaBlock.length, 'eget samtidighetsblock', 'egna samtidighetsblock')],
     kontroll: [begransade ? `${n(begransade, 'undervisning har', 'undervisningar har')} en begränsning i fördelningen.` : 'Timplanens tid går att dela på passen.',
+      ...serier.map(s => `${s.namn} · ${s.text}`),
       ...blockProblem.map(b => `Samtidighetsblocket ${b.namn} ${b.status === 'hinder' ? 'har ett hinder' : 'är inaktuellt'} och används inte.`)],
-    saknas: blockProblem.length, nasta: blockProblem.length ? `${n(blockProblem.length, 'samtidighetsblock behöver', 'samtidighetsblock behöver')} ses över` : null });
+    saknas: blockProblem.length + serieHinder.length, nasta: serieHinder.length ? 'Se över samtidigheten för svenska och SvA'
+      : blockProblem.length ? `${n(blockProblem.length, 'samtidighetsblock behöver', 'samtidighetsblock behöver')} ses över` : null });
   // Salar: register och salbehov.
   const rader = kalla ? saltabellRader(kalla, v) : [], obesvarade = rader.filter(r => r.behov === null).length, hinder = rader.filter(r => r.hinder).length;
   const register = v.salregister, okandaPlatser = register?.salar.filter(s => s.platser === null).length ?? 0, okandKapacitet = rader.filter(r => r.kapacitetOkand).length;

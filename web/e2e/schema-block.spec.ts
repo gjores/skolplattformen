@@ -1,9 +1,27 @@
 // 05.2-SM-UXF-51: egna samtidighetsblock i Förbered. Simulerade rutter och syntetiska uppgifter; inget användarprov.
 // Motorns samma start prövas i schemamotor/crates/solve/tests/own_blocks.rs och underlagets kopplingar i lib/schema-blockunderlag.test.mjs.
 import { test, expect, type Page } from './schema-test';
-import { bas, mockUnderlag, utanBerakning } from './schema-underlag-mock';
+import { bas, headers, mockUnderlag, olagt, utanBerakning } from './schema-underlag-mock';
 
 const URL = '/e2e/fixtures/schema-preview.html';
+test('Förbered visar svenska och SvA med gemensamma starter utan manuella block', async ({ page }) => {
+  const berakningar = await utanBerakning(page);
+  await page.route('**/api/schema/underlag', route => {
+    const forslag = olagt(route.request().postDataJSON().villkor);
+    forslag.svenskaSerier = [{ id: '58300000-0000-4000-8000-000000000033', status: 'aktivt',
+      namn: 'Svenska A + Svenska B + SvA', text: '3 grupper har 2 gemensamma starter.', lessons: forslag.lessons.slice(0, 6).map(l => l.id) }];
+    forslag.members.svenskaPrognoser = [{ title: 'SvA', forecast: 8, reservedSeats: 12, known: 0 }];
+    return route.fulfill({ headers, json: { contractVersion: bas.contractVersion, beraknat: false, forslag } });
+  });
+  await page.goto(URL);
+  await expect(page.getByRole('region', { name: 'Underlag', exact: true })).toContainText('SvA · Prognos 8 · 12 reserverade platser · 0 registrerade');
+  await page.getByRole('button', { name: 'Pass och salar', exact: true }).click();
+  const series = page.getByRole('region', { name: 'Gemensam start för Svenska och SvA' });
+  await expect(series).toContainText('3 grupper har 2 gemensamma starter.');
+  await expect(series).toContainText('Används');
+  await expect(page.locator('[data-samtidighetsblock] [data-block]')).toHaveCount(0);
+  expect(berakningar).toHaveLength(0);
+});
 const rad = (title: string, klass: string) => bas.fordelning.find(r => r.title === title && r.classes.join() === klass)!;
 async function laggTillPass(page: Page, undervisning: string, pass: RegExp) {
   const form = page.locator('[data-nytt-block]');
@@ -15,6 +33,7 @@ async function laggTillPass(page: Page, undervisning: string, pass: RegExp) {
 test('ett samtidighetsblock av pass ur olika undervisningar läggs till, prövas och kan ångras utan beräkning', async ({ page }, info) => {
   const berakningar = await utanBerakning(page), reads = await mockUnderlag(page);
   await page.goto(URL);
+  await page.getByRole('button', { name: 'Pass och salar', exact: true }).click();
   const yta = page.locator('[data-samtidighetsblock]'), form = page.locator('[data-nytt-block]');
   await expect(yta).toContainText('Passen kan sluta olika.');
   await form.getByLabel('Namn').fill('Engelska och matematik');
@@ -39,6 +58,7 @@ test('ett samtidighetsblock av pass ur olika undervisningar läggs till, prövas
 test('ett block där samma elever finns i två pass visas som hinder och nästa uppgift pekar dit', async ({ page }) => {
   await utanBerakning(page); await mockUnderlag(page);
   await page.goto(URL);
+  await page.getByRole('button', { name: 'Pass och salar', exact: true }).click();
   const form = page.locator('[data-nytt-block]');
   await form.getByLabel('Namn').fill('Språk');
   await laggTillPass(page, 'Spanska · Klass 1, Klass 2', /^Pass 1 \(HT\)/u);

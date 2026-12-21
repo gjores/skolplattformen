@@ -235,6 +235,9 @@ export async function adaptSchedule(read: ReadBasis, draft: SchemaDraft, save: S
     return stop('Särskilda villkor', 'Schemat har en oplanerad aktivitet eller en medveten krock.', 'Granska aktiviteten eller den markerade krockens villkor innan du tar fram ett nytt förslag.');
   const request = { unitId: save.unitId, schoolYear: save.schoolYear, period: save.period, villkor: draft.workingVillkor };
   const underlag = buildSchemaUnderlag(read.plan, request, read.basis);
+  const seriesConflict = underlag.svenskaSerier?.find(serie => serie.status === 'hinder');
+  if (seriesConflict) return stop(seriesConflict.namn, seriesConflict.text,
+    'Kontrollera gemensam start för Svenska och SvA under Förbered, Lektioner och block.');
   if (underlag.omitted.some(o => o.reason === 'stale') || !underlag.problem.lessons.length)
     return stop('Tjänstefördelning', 'Undervisningsunderlaget är ofullständigt.', 'Kontrollera de berörda undervisningarna i Tjänstefördelning.');
   const mapped = lessonSources(underlag);

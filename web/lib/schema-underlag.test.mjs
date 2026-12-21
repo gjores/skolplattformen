@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSchemaUnderlag, defaultSchemaTime, mergeSchemaMembers, reachable, schemaFingerprint, schemaForslag, schemaGrundFingerprint, schemaKontroll, schemaProvUnderlag, weeklyLessons } from './schema-underlag.ts';
 import { schemaTime } from './schema-kalender.ts';
+import { parseSchemaUnderlagslasning, schemaUnderlagslasning } from './schema-underlagslasning.ts';
+import { schemaForbered } from './schema-forbered.ts';
+import { schemaDiagnos } from './schema-diagnos.ts';
 import { checkSchemaPlacements, checkSchemaVillkor, defaultSchemaVillkor as annualDefaultSchemaVillkor, parseSchemaVillkor, parseSchemaCheck, parseSchemaForslag, parseSchemaForslagRequest, parseSchemaKontroll, parseSchemaKontrollRequest, parseSchemaSolution, sammaGrund, schemaGrund, villkorNyckel, SCHEMA_CONTRACT_VERSION, SCHEMA_GRUND_TYPER, SCHEMA_REGEL_TYPER } from './schema-contract.ts';
 
 // Regression för den omarkerade termmodellen. Årsmodellen har egna matematiska prov i schema-lasarsmonster.test.mjs.
@@ -219,6 +222,95 @@ test('SvA dimensioneras för det högre av prognosen och faktiska deltagare i sa
   const noRoom = count(9, 12, { salbehov: [{ slag: 'undervisning', ref: `undervisning:${g.sourceKey}`, lage: 'ingen', typ: null, utrustning: [], salar: [], onskad: [], form: 'distans' }] });
   assert.equal(of(noRoom).sal.lage, 'ingen');
   assert.deepEqual(of(noRoom).roomIds, []);
+});
+
+test('platsreserv gäller för salen även när prognosen ersätts av kända elever och skapar inga deltagare', () => {
+  const g = svenskaGrupp(41, 'SvA', 'SVEA', [uid(10)], 8);
+  const req = { ...request, villkor: svenskaVillkor };
+  for (const [forecast, reservedSeats, known, seats] of [[8, 12, 0, 12], [12, 8, 0, 12], [null, 12, 9, 12], [8, 12, 13, 13], [8, 27, 0, 27]]) {
+    const data = plan({ groups: [{ ...g, svenska: { forecast, reservedSeats } }] });
+    const pupils = Array.from({ length: known }, (_, i) => ({ id: uid(90 + i), classIds: [uid(10)] }));
+    const memberships = pupils.map(p => ({ pupilId: p.id, groupId: g.groupId, startsOn: HT.start, endsOn: null }));
+    const u = buildSchemaUnderlag(data, req, { time: timeWith({ span: HT }), members: { pupils, memberships } });
+    const l = u.labels.lessons.find(l => l.title === g.name);
+    assert.equal(l.sal.elever, seats);
+    assert.equal(Boolean(l.sal.hinder), seats > 26);
+    assert.equal(u.members.pupils, known);
+    const kalla = parseSchemaUnderlagslasning(JSON.parse(JSON.stringify(schemaUnderlagslasning(data, req, u))), req);
+    assert.deepEqual(kalla.members.svenskaPrognoser, [{ title: 'SvA', forecast, reservedSeats, known }]);
+    const info = schemaForbered({ kalla, villkor: svenskaVillkor, las: 0 }).find(p => p.id === 'underlag').kontroll.join(' ');
+    assert.match(info, new RegExp(`${reservedSeats} reserverade platser`));
+    assert.ok(!info.includes('Prognos null'));
+  }
+});
+
+function svenskSerie({ delad = false } = {}) {
+  const groups = [svenskaGrupp(40, 'Svenska A', 'SVEN', [uid(10)], 18), svenskaGrupp(41, 'Svenska B', 'SVEN', [uid(11)], 20),
+    svenskaGrupp(42, 'SvA', 'SVEA', [uid(10), uid(11)], 8)];
+  for (const g of groups) g.svenska.simultaneousSetId = uid(80);
+  return plan({ groups, rows: groups.map((g, i) => row(35 + i, g.sourceKey, uid(delad && i === 1 ? 21 : 21 + i), { teacherHt: h(36), teacherVt: h(36) })) });
+}
+
+test('hela serien kopplas per termin och pass, även med olika passlängd eller eget block med samma pass', () => {
+  const data = svenskSerie();
+  data.groups[2].needHt = h(30);
+  const block = [{ id: 'block-1', namn: 'Eget', medlemmar: data.groups.slice(0, 2).map(g => ({ ref: `undervisning:${g.sourceKey}`, pass: 1, term: 'ht' })) }];
+  const req = { ...request, villkor: { ...svenskaVillkor, block } };
+  const u = buildSchemaUnderlag(data, req);
+  assert.equal(u.svenskaSerier[0].status, 'aktivt');
+  assert.equal(u.svenskaSerier[0].lessons.length, 6);
+  assert.equal(u.block.length, 1);
+  assert.equal(u.block[0].status, 'aktivt');
+  assert.deepEqual(u.block[0].grupp, []);
+  assert.equal(u.problem.links.length, 2);
+  assert.ok(u.problem.links.every(b => b.lessons.length === 3));
+  assert.equal(new Set(u.problem.links.flatMap(b => b.lessons)).size, 6);
+  assert.equal(new Set(u.problem.lessons.filter(l => u.problem.links[0].lessons.includes(l.id)).map(l => l.duration_min)).size, 2);
+  assert.ok(!JSON.stringify(u.problem).includes(uid(80)));
+  const kalla = parseSchemaUnderlagslasning(JSON.parse(JSON.stringify(schemaUnderlagslasning(data, req, u))), req);
+  assert.deepEqual(kalla.svenskaSerier, u.svenskaSerier);
+  const original = buildSchemaUnderlag(data, request);
+  data.groups[0].name = 'Nytt visningsnamn';
+  assert.deepEqual(buildSchemaUnderlag(data, request).problem.links, original.problem.links);
+  for (const g of data.groups) delete g.svenska.simultaneousSetId;
+  const fri = buildSchemaUnderlag(data, request);
+  assert.equal(fri.problem.links, undefined);
+  assert.equal(fri.svenskaSerier, undefined);
+  assert.notEqual(fri.grundFingerprint, original.grundFingerprint);
+});
+
+test('en samtidig serie för bara vårterminen ger inga hösthinder och länkas under vårterminen', () => {
+  const data = svenskSerie();
+  for (const g of data.groups) g.needHt = 0;
+  for (const villkor of [defaultSchemaVillkor(), annualDefaultSchemaVillkor()]) {
+    const schema = period => buildSchemaUnderlag(data, { ...request, period, villkor });
+    assert.equal(schema('ht').svenskaSerier, undefined);
+    assert.equal(schema('vt').svenskaSerier[0].status, 'aktivt');
+    assert.equal(schema('lasar').problem.links.length, 2);
+  }
+});
+
+test('hinder i svenskserien syns i Förbered och diagnos utan ofullständig samtidig serie', () => {
+  const elev = { id: uid(100), classIds: [uid(10)] };
+  for (const fall of ['lärare', 'pass', 'grupp', 'elev', 'eget block']) {
+    const data = svenskSerie({ delad: fall === 'lärare' }), { groups } = data;
+    const villkor = defaultSchemaVillkor();
+    if (fall === 'pass') villkor.fordelning = [{ ref: `undervisning:${groups[0].sourceKey}`, antal: 3 }];
+    if (fall === 'grupp') groups[1].stale = true;
+    if (fall === 'eget block') villkor.block = [{ id: 'block-1', namn: 'Eget', medlemmar: [groups[1].sourceKey, classKey(10, 'ma')].map(sourceKey =>
+      ({ ref: `undervisning:${sourceKey}`, pass: 1, term: 'ht' })) }];
+    const memberships = [groups[0], groups[2]].map(g => ({ pupilId: elev.id, groupId: g.groupId, startsOn: HT.start, endsOn: null }));
+    const req = { ...request, villkor };
+    const u = buildSchemaUnderlag(data, req, fall === 'elev' ? { time: timeWith({ span: HT }), members: { pupils: [elev], memberships } } : undefined);
+    assert.equal(u.svenskaSerier[0].status, 'hinder', fall);
+    if (fall === 'eget block') assert.match(u.svenskaSerier[0].text, /Eget/u);
+    assert.equal(u.problem.links?.length ?? 0, fall === 'eget block' ? 1 : 0, fall);
+    assert.ok(schemaDiagnos(u, []).some(f => f.code === 'svenska_serie_hinder'), fall);
+    const kalla = parseSchemaUnderlagslasning(JSON.parse(JSON.stringify(schemaUnderlagslasning(data, req, u))), req);
+    const kontroll = schemaForbered({ kalla, villkor, las: 0 }).find(p => p.id === 'lektioner');
+    assert.equal(kontroll.saknas, 1);
+    assert.match(kontroll.nasta, /samtidigheten/u);
+  }
 });
 
 test('inaktuell koppling till timplanen syns för granskning innan ny SvA-undervisning läggs', () => {

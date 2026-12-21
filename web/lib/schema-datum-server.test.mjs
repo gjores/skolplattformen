@@ -914,6 +914,21 @@ async function repairPreview(input) {
   return parseSchemaDraftRefreshPreviewReply(await reply.json(), input).repair;
 }
 
+test('anpassning behåller det sparade schemat och visar hinder när en samtidig svenskserie inte längre är komplett', async () => {
+  const { input, before } = await changedClass();
+  const { plan } = state.fixture;
+  const group = plan.groups[0], sourceKey = `study_group:${group.groupId}:2026`;
+  const row = plan.rows.find(r => r.sourceKey === group.sourceKey);
+  Object.assign(group, { sourceKind: 'study_group', sourceKey, name: 'Svenska A', label: 'Svenska', subjectCode: 'SVEN',
+    levelCode: 'SVEN1000X', blockId: null, optionId: null, svenska: { forecast: 20, simultaneousSetId: id(95) } });
+  Object.assign(row, { sourceKind: 'study_group', sourceKey });
+  const result = await repairPreview(input);
+  assert.equal(result.reviewHash, null);
+  assert.match(result.blockers[0].action, /gemensam start för Svenska och SvA/u);
+  assert.deepEqual(state.draft, before);
+  assert.equal(state.solves, 0);
+});
+
 test('efter klassfördelning kan granskade tider, lås och datum behållas med aktuella deltagare och oförändrade prov', async () => {
   const { input, before, scope } = await changedClass();
   state.prov = provbokning({ datum: '2027-01-27', salId: 'sal-1', vakter: [id(20)] });

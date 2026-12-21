@@ -338,6 +338,36 @@ test('hård baslinje stoppas redan av appruttens oberoende kontroll före sökni
   assert.equal(state.validations.length, 1); assert.equal(state.suggests.length, 0);
 });
 
+test('vald samtidighet med samma lärare stoppar förslag och fortsatt beräkning men tillåter förberedelse och diagnos', async () => {
+  const groups = ['SVEN', 'SVEA'].map((subjectCode, i) => ({
+    sourceKind: 'study_group', groupId: id(80 + i), sourceKey: `study_group:${id(80 + i)}:2026`, name: subjectCode, label: subjectCode,
+    subjectCode, levelCode: `${subjectCode}1000X`, blockId: null, optionId: null, classIds: [id(10)], sourceRefs: [], stale: false,
+    needHt: 1200, needVt: 1200, needBasis: 'terms', svenska: { forecast: 12, reservedSeats: 16, simultaneousSetId: id(85) },
+  }));
+  const before = plan.rows, beforeGroups = plan.groups;
+  try {
+    plan.groups = groups;
+    plan.rows = [...before, ...groups.map((g, i) => ({ ...before[0], id: id(90 + i), sourceKind: g.sourceKind, sourceKey: g.sourceKey }))];
+    for (const name of ['underlag', 'diagnos', 'forslag', 'fortsatt']) {
+      reset();
+      const response = await routes[name](request(name, body(name))), result = await response.json();
+      if (name === 'underlag') {
+        assert.equal(response.status, 200);
+        assert.equal(result.forslag.svenskaSerier[0].status, 'hinder');
+        assert.equal(result.forslag.members.svenskaPrognoser[0].reservedSeats, 16);
+      } else if (name === 'diagnos') {
+        assert.equal(response.status, 200);
+        assert.ok(result.findings.some(f => f.code === 'svenska_serie_hinder'));
+      } else {
+        assert.equal(response.status, 400, name);
+        assert.equal(result.code, 'schema_fordelning_invalid');
+        assert.match(result.details.issues[0], /kan inte läggas samtidigt.*Provlärare/u);
+      }
+      assert.equal(state.solves.length + state.validations.length, 0);
+    }
+  } finally { plan.groups = beforeGroups; plan.rows = before; }
+});
+
 test('fördiagnos och förslag visar en omöjlig lektionsfördelning utan att anropa motorn', async()=>{
   for(const name of ['diagnos','forslag']){
     reset();const villkor={...defaultSchemaVillkor(),egna:[{slag:'klass',ref:id(10),typ:'antal',count:10}]};

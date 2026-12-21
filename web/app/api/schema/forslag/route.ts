@@ -1,4 +1,5 @@
 import { SchemaFordelningError } from '../../../../lib/schema-fordelning.ts';
+import { kontrolleraSvenskaSerier } from '../../../../lib/schema-svenska-serier.ts';
 import { AuditUnavailable, protectedRoute, requireSameOrigin } from '../../../../lib/server/authz.ts';
 import { json } from '../../../../lib/server/http.ts';
 import { readSchemaBasis, schemaBegaran } from '../../../../lib/server/schema-read.ts';
@@ -70,6 +71,7 @@ export async function POST(request: Request): Promise<Response> {
   const init = { correlationId, ...(epochHeader === null ? {} : { epoch: Number(epochHeader) }) };
   try {
     const underlag = buildSchemaUnderlag(read.plan, read.input, read.basis);
+    kontrolleraSvenskaSerier(underlag.svenskaSerier);
     const empty: SchemaSolution = { status: 'input_missing', placements: [], unplaced: [], diagnoses: [], metrics: { studentGapMin: 0, teacherGapMin: 0 }, elapsedMs: 0 };
     const solution = underlag.problem.lessons.length === 0 ? empty : await solveSchema(underlag.problem, read.input.solveTimeMs);
     const forslag = schemaForslag(read.plan, read.input, underlag, solution);

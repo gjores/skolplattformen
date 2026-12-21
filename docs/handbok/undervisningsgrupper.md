@@ -34,9 +34,17 @@ Historiken finns kvar. Listan visar elever som går i gruppen på eller efter de
 
 ### Placera elever i en planerad Svenska- eller SvA-grupp
 
-Öppna gruppen som skolan planerat i **Organisera Svenska/SvA**. Ange **Ändringar gäller från**, välj **Lägg till elever**, markera eleverna och välj **Lägg till valda elever**. Placera varje elev i gruppen för ämnet och nivån eleven läser. Samma grupp används i tjänstefördelningen och schemat.
+Du kan [organisera grupperna](./tjanstefordelning.md#svenska-och-svenska-som-andraspråk) redan före antagningen. När eleverna har en skolplacering och en klass kan rektor eller skoladministratör fylla på samma grupper i flera omgångar.
 
-Jämför prognosen med registrerade deltagare. När du vill använda enbart registrerade deltagare i planeringen väljer du **Ändra organisation** och **Kända deltagare** för gruppen. Bekräfta den tidigare lärartilldelningen om tjänsteraden markeras inaktuell. Räkna om och granska schemat om deltagarna eller salbehovet har ändrats.
+1. Välj **Fördela elever i Svenska/SvA**. Kontrollera nivå, klasser och **Tidigaste start**. Välj **Hämta förslag**.
+2. Läs varje elevs ämne, grupp och datum. En senare skol- eller klassstart kan ge ett senare startdatum. Den gällande studieplanen styr när den finns. Före första planen används det bekräftade svenskämnet i **Elevmottagande**. För SvA behöver rektor också ha bekräftat målgruppsbedömningen.
+3. Stäm av antalet elever i grupperna före och efter fördelningen. Avmarkera förslag som ska vänta. **Redan placerade** behåller sina platser. Under **Att följa upp** visas bland annat saknade val, motstridiga uppgifter och flera möjliga grupper.
+4. Välj **Placera valda elever**. Fördelningen ändrar varken studieplaner, klass eller bemanning. Har underlaget ändrats behöver du hämta och granska ett nytt förslag. Vid osäkert sparbesked väljer du **Kontrollera sparstatus**.
+5. Öppna schemat och välj [Kontrollera och anpassa schemat](./schema-forbered.md#anpassa-schemat-när-underlaget-har-ändrats). Stäm av elevkrockar och salstorlek. En platsreserv begränsar inte hur många elever du kan placera. Publicering sker separat.
+
+Om flera grupper passar samma elev kan du välja grupp manuellt. Kontrollera ämne, nivå och period. Ange **Ändringar gäller från**, välj **Lägg till elever** på rätt grupp, markera eleverna och välj **Lägg till valda elever**.
+
+När du vill sluta använda prognosen väljer du **Ändra organisation** och **Kända deltagare**. Töm också **Reserverade platser** om marginalen inte längre behövs. Bekräfta lärartilldelningen om tjänsteraden markeras inaktuell.
 
 ## Ändra eller avveckla en grupp
 

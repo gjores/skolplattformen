@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { buildSchemaUnderlag, defaultSchemaTime, schemaForslag } from '../../web/lib/schema-underlag.ts';
 import { defaultSchemaVillkor, parseSchemaForslag, parseSchemaSolution } from '../../web/lib/schema-contract.ts';
 import { schemaForbered } from '../../web/lib/schema-forbered.ts';
+import { kontrolleraSvenskaSerier } from '../../web/lib/schema-svenska-serier.ts';
 import { parseTjanstRow, parseTjanstTeachingGroup } from '../../web/lib/tjanst-contract.ts';
 import catalog from '../../web/lib/programplan-catalog.generated.json' with { type: 'json' };
 import { parseStudyPlanBasis, prepareStudyPlanDraft } from '../../web/lib/server/study-plan-basis.ts';
@@ -63,14 +64,15 @@ function solve(problem) {
   }
 }
 
-function organization({ parallel, sameTeacher, move, forecasts } = {}) {
+function organization({ parallel, sameTeacher, move, forecasts, reservedSeats } = {}) {
   const groups = ['Svenska A', 'Svenska B', 'SvA AB'].map((label, i) => {
     const groupId = id(60 + i), subjectCode = i === 2 ? 'SVEA' : 'SVEN';
     return parseTjanstTeachingGroup({
       sourceKind: 'study_group', sourceKey: 'study_group:' + groupId + ':2026', rowKey: 'group:' + groupId,
       label, name: label, groupId, subjectCode, levelCode: subjectCode + '1000X', groupRevision: 1,
       classIds: i === 2 || (move && i === 1) ? [id(1), id(2)] : [id(i + 1)], sourceRefs: [], stale: false, language: null,
-      needHt: 2160, needVt: 2160, needBasis: 'terms', blockId: null, optionId: null, svenska: { forecast: forecasts?.[i] ?? null },
+      needHt: 2160, needVt: 2160, needBasis: 'terms', blockId: null, optionId: null,
+      svenska: { forecast: forecasts?.[i] ?? null, ...(reservedSeats && { reservedSeats: reservedSeats[i] }), ...(parallel && { simultaneousSetId: id(80) }) },
     }, scope);
   });
   const rows = groups.map(({ sourceKind, sourceKey, rowKey, groupId, classIds, sourceRefs, groupRevision, needHt, needVt, needBasis }, i) =>
@@ -81,8 +83,6 @@ function organization({ parallel, sameTeacher, move, forecasts } = {}) {
     version: { id: id(51), versionNo: 1, status: 'draft', contentHash: 'x', basedOnVersionId: null, publishedByName: null, publishedAt: null },
     versions: [], specials: [], joints: [], actions: [], blockers: [], sharing: [] };
   const villkor = { ...defaultSchemaVillkor(), salar: salar.map(s => s.name), salregister: { nasta: 4, arv: [], salar } };
-  if (parallel) villkor.block = [1, 2].map(pass => ({ id: 'block-' + pass, namn: 'Samtidigt ' + pass,
-    medlemmar: groups.map(g => ({ ref: 'undervisning:' + g.sourceKey, pass, term: null })) }));
   return { plan, request: { ...scope, period: 'lasar', villkor } };
 }
 
@@ -94,9 +94,18 @@ function beforeStudyPlans() {
   assert.equal(spring.members.pupils, 0);
   assert.deepEqual(spring.members.svenskaPrognoser.map(p => [p.forecast, p.known]), forecasts.map(n => [n, 0]));
   assert.equal(spring.problem.links.length, 2);
+  assert.equal(spring.svenskaSerier[0].status, 'aktivt');
+  assert.deepEqual(spring.block, []);
+  assert.ok(!JSON.stringify(spring.problem).includes(id(80)));
   const { placements } = solve(spring.problem);
   assert.equal(placements.length, 6);
   assert.ok(placements.every(p => p.room));
+  for (const { lessons } of spring.problem.links) {
+    const starter = placements.filter(p => lessons.includes(p.lesson));
+    assert.equal(starter.length, 3);
+    assert.equal(new Set(starter.map(p => [p.day, p.startMin].join('/'))).size, 1);
+    assert.equal(new Set(starter.map(p => p.room)).size, 3);
+  }
   // Syntetiska, separat bekräftade val. Ingen studieplan finns i de här fallen.
   const roster = (a, b) => pupils.map(({ id: pupilId }, i) => {
     const classIndex = i < 24 ? 0 : 1;
@@ -106,7 +115,8 @@ function beforeStudyPlans() {
   const known = roster(4, 5);
   const identity = u => u.labels.lessons.map(l => [l.id, u.labels.activities.find(a => a.id === l.activity).ref,
     l.term, l.durationMin, l.teacherIds]);
-  for (const memberships of [[], known.filter((_, i) => ![42, 46, 47].includes(i)), known]) {
+  const stages = [[], known.filter((_, i) => ![42, 46, 47].includes(i)), known];
+  for (const memberships of stages) {
     const members = { pupils, memberships };
     const next = build(members);
     assert.deepEqual(identity(next), identity(spring));
@@ -123,15 +133,25 @@ function beforeStudyPlans() {
   assert.ok(affected.every(l => l.sal.elever === 24 && l.roomIds.length === 0));
   console.log('Nio SvA-elever från A', { utanLämpligSal: affected.length, platserSomBehövs: 24 });
   // Pröva alternativet att redan på våren ge båda svenskgrupperna varsin helklassal.
-  const large = structuredClone(request);
+  const { plan: reservedPlan, request: large } = organization({ parallel: true, forecasts, reservedSeats: [24, 24, 12] });
   for (const room of large.villkor.salregister.salar.slice(0, 2)) room.platser = 24;
-  const reserved = solve(buildSchemaUnderlag(plan, large, { time, members: { pupils: [], memberships: [] } }).problem);
-  const updated = buildSchemaUnderlag(plan, large, { time, members: unevenMembers });
-  large.locks = { grundFingerprint: updated.grundFingerprint, placements: reserved.placements };
-  const unchanged = solve(buildSchemaUnderlag(plan, large, { time, members: unevenMembers }).problem);
-  assert.equal(unchanged.placements.length, 6);
-  assert.deepEqual(unchanged.placements, reserved.placements);
-  console.log('Helklassalar för svenska från början', { oförändradePass: unchanged.placements.length });
+  const empty = buildSchemaUnderlag(reservedPlan, large, { time, members: { pupils: [], memberships: [] } });
+  assert.equal(empty.members.pupils, 0);
+  assert.deepEqual(empty.members.svenskaPrognoser.map(p => [p.forecast, p.reservedSeats, p.known]), [[20, 24, 0], [20, 24, 0], [8, 12, 0]]);
+  assert.deepEqual(empty.problem.lessons.map(l => l.rooms.min_capacity), [24, 24, 24, 24, 12, 12]);
+  const reserved = solve(empty.problem);
+  for (const memberships of [...stages, unevenMembers.memberships]) {
+    const members = { pupils, memberships };
+    const updated = buildSchemaUnderlag(reservedPlan, large, { time, members });
+    assert.deepEqual(identity(updated), identity(empty));
+    assert.equal(updated.svenskaSerier[0].status, 'aktivt');
+    assert.equal(updated.problem.links.length, 2);
+    const locks = { grundFingerprint: updated.grundFingerprint, placements: reserved.placements };
+    const unchanged = solve(buildSchemaUnderlag(reservedPlan, { ...large, locks }, { time, members }).problem);
+    assert.equal(unchanged.placements.length, 6);
+    assert.deepEqual(unchanged.placements, reserved.placements);
+    console.log('Reserverat 24/24/12', { deltagare: updated.members.svenskaPrognoser.map(p => p.known).join('/'), oförändradePass: unchanged.placements.length });
+  }
 }
 
 function run(name, { missing, swap, autumnOnly, parallel, sameTeacher, move, overlap } = {}) {
@@ -147,6 +167,16 @@ function run(name, { missing, swap, autumnOnly, parallel, sameTeacher, move, ove
     memberships[0].endsOn = overlap ? time.terms.vt.span.start : '2026-12-31';
   }
   const basis = buildSchemaUnderlag(plan, request, { time, members: { pupils, memberships } });
+  // Årsunderlaget slår fortfarande ihop gruppmedlemskap över terminsgränsen.
+  if (parallel && (sameTeacher || move)) {
+    assert.equal(basis.svenskaSerier[0].status, 'hinder');
+    assert.throws(() => kontrolleraSvenskaSerier(basis.svenskaSerier), /kan inte läggas samtidigt/u);
+    assert.equal(basis.problem.links, undefined);
+    console.log(name, { stoppFöreBeräkning: basis.svenskaSerier[0].text });
+    return;
+  }
+  kontrolleraSvenskaSerier(basis.svenskaSerier);
+  assert.equal(basis.problem.links?.length ?? 0, parallel ? 2 : 0);
   const result = schemaForslag(plan, request, basis, solve(basis.problem));
   const kalla = parseSchemaForslag(JSON.parse(JSON.stringify(result)), request);
   const first = schemaForbered({ kalla, villkor, las: 0 }).find(p => p.id === 'underlag');
@@ -161,7 +191,7 @@ function run(name, { missing, swap, autumnOnly, parallel, sameTeacher, move, ove
   const counts = dates.map(on => groups.map(g => memberships.filter(m =>
     m.groupId === g.groupId && m.startsOn <= on && on <= m.endsOn).length).join('/'));
   console.log(name, { ht: counts[0], vt: counts[1], avvikelserIFacit: errors.length, besked: first.kontroll,
-    placerade: kalla.metrics.placed, aktivaBlock: basis.problem.links?.length ?? 0, blockbesked: basis.block?.[0]?.text ?? '–' });
+    placerade: kalla.metrics.placed, gemensammaStarter: basis.problem.links?.length ?? 0, seriebesked: basis.svenskaSerier?.[0]?.text ?? '–' });
 }
 
 beforeStudyPlans();
@@ -175,6 +205,7 @@ run('En utan grupp', { missing: true });
 run('Två omkastade inom A', { swap: true });
 run('Medlemskap saknas på våren', { autumnOnly: true });
 run('Tre lärare', { parallel: true });
+run('Delad lärare med fria tider', { sameTeacher: true });
 run('Delad lärare för svenska', { parallel: true, sameTeacher: true });
 run('Byte av svenskgrupp mellan terminer', { parallel: true, move: true });
 run('Kontrollfall med en dags överlapp i underlaget', { parallel: true, move: true, overlap: true });

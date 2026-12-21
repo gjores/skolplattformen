@@ -8,11 +8,11 @@ export function SvenskaPrognoser({ forslag }: { forslag: SchemaForslag }) {
   if (grupper.length === 0) return null;
   return <section className="rounded-lg border border-border bg-card px-5 py-4 space-y-2" aria-label="Elevprognos för Svenska och SvA">
     <h3 className="section-heading">Elevprognos för Svenska och SvA</h3>
-    <p className="schema-note">Stäm av antalet i undervisningsgrupperna när eleverna är placerade.</p>
+    <p className="schema-note">Salbehovet utgår från det högsta av prognos, reserverade platser och registrerade elever. Kontrollera schemat igen efter elevfördelningen.</p>
     <ul className="m-0 space-y-1 p-0 list-none">
-      {grupper.map(({ title, forecast, known }, index) => <li key={index}>
-        <strong>{title}</strong> · {forecast} i prognosen · {known} registrerade
-        {known > forecast && <span className="status-badge warning ml-2">Fler elever än i prognosen</span>}
+      {grupper.map(({ title, forecast, reservedSeats, known }, index) => <li key={index}>
+        <strong>{title}</strong>{forecast != null && ` · ${forecast} i prognosen`}{reservedSeats && ` · ${reservedSeats} reserverade platser`} · {known} registrerade
+        {forecast != null && known > forecast && <span className="status-badge warning ml-2">Fler elever än i prognosen</span>}
       </li>)}
     </ul>
   </section>;

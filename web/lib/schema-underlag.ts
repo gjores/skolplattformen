@@ -17,7 +17,7 @@ import { schemaSearchStatistics } from './schema-diagnos.ts';
 import { SchemaFordelningError, undervisningensAntal } from './schema-fordelning.ts';
 import { ALLMAN_SALTYP, allmantSalbehov, gallandeSalbehov, lampligaSalar } from './schema-salregister.ts';
 import { medSkolsalar } from './skolsalar.ts';
-import { schemaBlock } from './schema-block.ts';
+import { schemaBlockMedSvenska } from './schema-svenska-serier.ts';
 import { schemaSvenskaPrognosKluster } from './schema-svenska-prognos.ts';
 import { arsbehov, arstak, arsandelar, sammaArsresurser, arsmonsterGerTid, trimmaLasar } from './schema-lasarsmonster.ts';
 
@@ -57,7 +57,7 @@ export type SchemaUnderlag = { participants?: SchemaForslag['participants']; /**
   period: SchemaForslagRequest['period']; terms: SchemaTerm[]; villkor: SchemaVillkor; problem: SchemaProblem; labels: SchemaLabels; omitted: SchemaOmission[]; time: SchemaTime; members: SchemaForslag['members']; fingerprint: string;
   /** Grundens fingeravtryck: passen, deras deltagare och namnen (05.2-SM-VILLKOR-DIREKT). */
   grundFingerprint: string;
-  resurser: SchemaForslag['resurser']; egnaUtanTraff: number[]; fordelning: SchemaForslag['fordelning']; block?: import('./schema-block.ts').SchemaBlockStatus[] };
+  resurser: SchemaForslag['resurser']; egnaUtanTraff: number[]; fordelning: SchemaForslag['fordelning']; block?: SchemaForslag['block']; svenskaSerier?: SchemaForslag['svenskaSerier'] };
 
 /** Utan läsårskalender: ett fast antal lika veckor (förval). */
 export function defaultSchemaTime(): SchemaTime {
@@ -340,7 +340,8 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
   const antagna = new Set<string>();
   const prognosKluster = new Set<string>();
   const gruppStorlekar = new Map<string, number>();
-  const prognoser = new Map(planGroups.flatMap(g => !g.stale && g.svenska?.forecast != null ? [[g.groupId, g.svenska.forecast] as const] : []));
+  const platsbehov = new Map(planGroups.flatMap(g => !g.stale && g.svenska && (g.svenska.forecast !== null || g.svenska.reservedSeats)
+    ? [[g.groupId, Math.max(g.svenska.forecast ?? 0, g.svenska.reservedSeats ?? 0)] as const] : []));
   const svenskaGrupper = new Set(planGroups.filter(g => g.svenska).map(g => g.groupId));
   const inaktuellaSvenskaGrupper = new Set(planGroups.filter(g => g.svenska && g.stale).map(g => g.groupId));
   const harAllmanSal = register?.salar.some(s => s.typ.toLocaleLowerCase('sv') === ALLMAN_SALTYP.toLocaleLowerCase('sv'));
@@ -348,9 +349,9 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
     const ids = new Set<string>();
     let reserv = 0;
     for (const p of t.parts) {
-      if (p.groupId !== null && (gruppStorlekar.has(p.groupId) || prognoser.has(p.groupId))) {
+      if (p.groupId !== null && (gruppStorlekar.has(p.groupId) || platsbehov.has(p.groupId))) {
         for (const id of groupClusters.get(p.groupId) ?? []) if (!prognosKluster.has(id)) ids.add(id);
-        reserv += Math.max(0, (prognoser.get(p.groupId) ?? 0) - (gruppStorlekar.get(p.groupId) ?? 0));
+        reserv += Math.max(0, (platsbehov.get(p.groupId) ?? 0) - (gruppStorlekar.get(p.groupId) ?? 0));
         continue;
       }
       const whole = p.classIds.filter(id => classNo.has(id));
@@ -427,6 +428,7 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
   const fordelning: SchemaForslag['fordelning'] = [], knownTeachingRefs = new Set(perTerm[0].map(t => t.ref));
   if (knownTeachingRefs.size !== perTerm[0].length) throw new SchemaFordelningError(['Undervisningsunderlaget har dubbla källreferenser. Läs om tjänstefördelningen innan du väljer lektionsfördelning.']);
   const organiserade = new Set(basis?.svenskaOrganiseradeRef ?? []);
+  const utanTidIPerioden = new Set<string>();
   for (const value of v.fordelning ?? []) if (!knownTeachingRefs.has(value.ref) && !organiserade.has(value.ref)) throw new SchemaFordelningError(['En vald lektionsfördelning gäller en undervisning som inte längre finns i detta underlag. Läs om underlaget och välj fördelningen igen.']);
   perTerm[0].forEach((t, index) => {
     // Klasserna som berörs: passet visas i deras scheman och deras skoldagar avgör terminens tid.
@@ -450,6 +452,9 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
       const perWeekday = least(own.perWeekday, own.classes), weeks = own.weeks.map(w => least(w.perWeekday, w.classes));
       return { term, minutes: variant.termMinutes, teachers: variant.teachers, together: variant.together, vacant: variant.vacant, perWeekday, weeks, days: total(perWeekday) };
     });
+    if (info.every(x => !visibleTerms.includes(x.term) || x.minutes <= 0)) {
+      for (const p of t.parts) if (p.groupId) utanTidIPerioden.add(p.groupId);
+    }
     const suffix = (term: SchemaTerm) => terms.length > 1 ? ` (${term.toUpperCase()})` : '';
     if (info.every(x => x.minutes <= 0)) { omitted.push({ title: t.title, classes: names, reason: 'no_time' }); return; }
     const antal = undervisningensAntal(t.ref, t.title, names, v.fordelning ?? [], shared, new Map([...className, ...planGroups.map(g => [g.groupId, g.name] as const)]));
@@ -676,13 +681,14 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
     problem.weights.student_day_balance = LEKTIONSBALANS_VIKT;
   }
   // Egna samtidighetsblock (05.2-SM-UXF-51): bara block utan hinder blir motorns kopplingar. Kopplingarna ingår i grundens fingeravtryck.
-  const blockResultat = schemaBlock(v.block, problem, labels);
+  const blockResultat = schemaBlockMedSvenska(v.block, problem, labels, planGroups, utanTidIPerioden);
   if (blockResultat.links.length) problem.links = [...(problem.links ?? []), ...blockResultat.links];
-  const emptyGroups = planGroups.filter(g => !gruppStorlekar.has(g.groupId) && !prognoser.has(g.groupId));
+  const emptyGroups = planGroups.filter(g => !gruppStorlekar.has(g.groupId) && (g.stale || g.svenska?.forecast == null));
   const groupsWithoutMembers = emptyGroups.map(g => g.name);
   const svenskaPrognoser = planGroups.flatMap(g => {
-    const forecast = prognoser.get(g.groupId);
-    return forecast === undefined ? [] : [{ title: g.name, forecast, known: gruppStorlekar.get(g.groupId) ?? 0 }];
+    if (!g.svenska || !platsbehov.has(g.groupId)) return [];
+    const { forecast, reservedSeats } = g.svenska;
+    return [{ title: g.name, forecast, ...(reservedSeats && { reservedSeats }), known: gruppStorlekar.get(g.groupId) ?? 0 }];
   });
   const resurser = { klass: plan.classes.map(c => ({ ref: c.classId, name: c.name })), grupp: planGroups.map(g => ({ ref: g.groupId, name: g.name })),
     amne: unique(perTerm[0].map(t => t.title)).map(title => ({ ref: title, name: title })), larare: selectableTeachers.map(t => ({ ref: t.personId, name: t.displayName })),
@@ -715,7 +721,8 @@ export function buildSchemaUnderlag(plan: TjanstPlanRead, request: Pick<SchemaFo
     period: request.period, terms: annual ? visibleTerms : terms, villkor: v, problem, labels, omitted, time,
     participants: { emptyClasses, emptyGroups: emptyGroups.map(g => ({ id: g.groupId, blockId: g.blockId })), teachingRefs },
     members: { pupils, groupsWithoutMembers, classesWithoutPupils, withoutChoice, ...(svenskaPrognoser.length && { svenskaPrognoser }) }, fingerprint: schemaFingerprint(problem, labels),
-    grundFingerprint, resurser, egnaUtanTraff: v.egna.flatMap((_, i) => hit.has(i) ? [] : [i]), fordelning, block: blockResultat.status };
+    grundFingerprint, resurser, egnaUtanTraff: v.egna.flatMap((_, i) => hit.has(i) ? [] : [i]), fordelning, block: blockResultat.status,
+    ...(blockResultat.serier.length && { svenskaSerier: blockResultat.serier }) };
 }
 
 /**
@@ -903,6 +910,7 @@ export function schemaForslag(plan: TjanstPlanRead, request: SchemaForslagReques
         return { id: g.id, classIds: classIds.length ? classIds : plan.groups?.find(group => group.groupId === ref)?.classIds ?? [] };
       })) },
     ...(underlag.block?.length ? { block: underlag.block } : {}),
+    ...(underlag.svenskaSerier?.length ? { svenskaSerier: underlag.svenskaSerier } : {}),
     members: underlag.members, teachings, trims, resurser: underlag.resurser, rooms: underlag.labels.rooms, egnaUtanTraff: underlag.egnaUtanTraff,
     fordelning: underlag.fordelning.map(row => ({ ...row, terms: row.terms.map(term => ({ ...term, plannedMin: teachings.find(t => t.ref === row.ref)?.terms.find(t => t.term === term.term)?.plannedMin ?? 0 })) })),
     basis: plan.version ? { versionNo: plan.version.versionNo, status: plan.version.status } : null,

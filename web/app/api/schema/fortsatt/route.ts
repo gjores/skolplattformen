@@ -1,4 +1,5 @@
 import { SchemaFordelningError } from '../../../../lib/schema-fordelning.ts';
+import { kontrolleraSvenskaSerier } from '../../../../lib/schema-svenska-serier.ts';
 import { protectedRoute, requireSameOrigin } from '../../../../lib/server/authz.ts';
 import { json } from '../../../../lib/server/http.ts';
 import { readSchemaBasis, schemaBegaran } from '../../../../lib/server/schema-read.ts';
@@ -25,6 +26,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const underlag = schemaProvUnderlag(read.plan, read.input, read.basis);
     if (!underlag) return json({ code: 'schema_underlag_changed', correlationId, details: { reason: 'schema_underlag_changed' } }, { ...init, status: 409 });
+    kontrolleraSvenskaSerier(underlag.svenskaSerier);
     const placements = checkSchemaPlacements(read.input.placements, underlag.problem, salIfyllning(underlag.villkor));
     const problem = schemaFortsattProblem(underlag.problem, placements, !!underlag.villkor.salregister);
     const before = schemaKontroll(underlag, placements, await validateSchema(underlag.problem, placements));

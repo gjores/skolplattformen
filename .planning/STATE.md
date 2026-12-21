@@ -3,12 +3,12 @@ gsd_state_version: "1.0"
 milestone: v1.0
 current_phase: "05.3"
 current_phase_name: Klassorganisation
-current_plan: "Uppföljning i 05.2 efter klassfördelning. SM-ANPASSA för kontroll och anpassning av sparat schema."
+current_plan: "05.3-SVENSKA-SVA. Grupporganisation, bemanning och schemaläggning före studieplanerna med senare elevfördelning."
 status: in_progress
-stopped_at: "Gamla beräkningsfel rensas vid godkänd kontroll på 3012. Rektorsprov genomfört med helårsutkast 58 utan att spara."
-last_updated: "2026-12-16"
-last_activity: 2026-12-16
-last_activity_desc: "En ny kontroll av det sparade schemat tog bort provvarningen och knappen för krockarna i det stoppade förslaget. Utkast 58 är oförändrat."
+stopped_at: "Svenska och SvA lokalt verifierade med syntetiska data. Installation och användarprov på 3012 återstår."
+last_updated: "2026-12-21"
+last_activity: 2026-12-21
+last_activity_desc: "Tre grupper kunde planeras före antagning, få gemensamma starttider och behålla sitt schema när grupperna fylldes."
 elevmottagande_product_revision: d396bb57ee688c010dd4a4b76acd5c9f10561319
 elevmottagande_runtime_revision: 0bed7cc0357197c5065651b66fe851d04290480f
 elevmottagande_rektor_migration: "20261127152000"
@@ -40,6 +40,8 @@ schema_exam_catalog_validator_status: repaired_on_3012_with_20261123221000
 user_trial_status: approved_schedule_review_3012_rektor_verified_ready_for_user_trial
 milestone_name: milestone
 ---
+
+**2026-12-21 – Svenska och SvA före elevernas studieplaner.** [Plan](phases/05.3-klassorganisation/05.3-SVENSKA-SVA-PLAN.md) och [lokala prov](phases/05.3-klassorganisation/05.3-SVENSKA-SVA-SUMMARY.md). Organisera svenska per klass och gemensam SvA med valfri salreserv och gemensam start. Fördela elever efter granskning av bekräftade val eller gällande planer. Behåll fungerande grupper, tider och lärartilldelningar. Två migrationer tillkommer. Befintliga installationsuppgifter nedan är oförändrade.
 
 **2026-12-16 – Godkänd schemakontroll på 3012.** [Installation och rektorsprov](phases/05.2-schemamodul/05.2-SM-ANPASSA-SUMMARY.md). Ett nytt förslag stannade vid kontrollen av provdagar. När rektor kontrollerade det sparade schemat försvann den gamla varningen och knappen för krockarna. Version 58 låg kvar med 113 pass, 18 datumändringar och sju provbokningar.
 

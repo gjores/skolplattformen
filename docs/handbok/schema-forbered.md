@@ -106,7 +106,13 @@ Resursjämförelsen utgår från de bokningar som finns i utkastet. Använd den 
 
 Under **Elevernas skoldagar** väljer du termin och klass eller undervisningsgrupp. De största hålen visas först i resursvalet. Måtten visar det längsta hålet efter avdrag för raster och lunch, den senaste sluttiden och spannet från kortaste till längsta skoldag. En klass kan ha flera olika scheman genom sina undervisningsgrupper. Måtten utgår från dessa scheman och gäller den återkommande grundveckan. Enskilda datum och aktiviteter som bara gäller vissa veckor hanteras i respektive schemavy. Om måtten saknas i ett äldre utkast kan du köra **Kontrollera schemat** i Granska.
 
-**Elevprognos för Svenska och SvA** visar prognosen och det registrerade elevantalet för grupper som planeras på prognos. Grundschemat reserverar tid för grupperna och tar hänsyn till deras ordinarie klassundervisning. Om salregistret innehåller allmänna salar använder grupperna en allmän sal som förval. För salbehov med kapacitetskontroll används det högsta av prognosen och antalet registrerade elever. Stäm av gruppen när eleverna har placerats. [Organisera Svenska och SvA](./tjanstefordelning.md#svenska-och-svenska-som-andraspråk)
+Du kan lägga schemat för [planerade grupper i svenska och SvA](./tjanstefordelning.md#svenska-och-svenska-som-andraspråk) innan eleverna och studieplanerna finns. Grundschemat tar hänsyn till klassernas övriga undervisning. **Elevprognos för Svenska och SvA** visar prognos, eventuella reserverade platser och registrerade deltagare. Med kapacitetskontroll används det högsta av dessa antal. Saknas en uppgift om salens kapacitet behöver du själv kontrollera att den räcker.
+
+Välj **Förbered → Pass och salar → Lektioner och block**. Vid vald samtidighet visas **Gemensam start för Svenska och SvA**. Motsvarande pass kopplas ihop automatiskt per termin. Passen får sluta vid olika tider. Om en lärare eller elev ingår i flera samtidiga pass, eller grupperna har olika antal pass per termin, behöver du lösa hindret innan du tar fram ett nytt förslag.
+
+Om en elev byter grupp mellan terminerna kan helårsschemat varna för en krock även när medlemskapen inte överlappar. Kontrollera medlemskapens datum och granska varje termin för sig.
+
+När [eleverna har placerats](./undervisningsgrupper.md#placera-elever-i-en-planerad-svenska--eller-sva-grupp) väljer du [Kontrollera och anpassa schemat](#anpassa-schemat-när-underlaget-har-ändrats) för att se vilka tider och salar som fungerar med de faktiska deltagarna.
 
 Om en klass får en annan timplanskoppling behöver du stämma av de berörda Svenska/SvA-grupperna i **Tjänstefördelning → Organisera Svenska/SvA**. Berörda grupper visas i **Granska** tills deras aktuella tid är bekräftad. Räkna sedan om schemat.
 

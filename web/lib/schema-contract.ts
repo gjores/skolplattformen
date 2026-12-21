@@ -329,6 +329,8 @@ export type SchemaForslag = {
   villkor: SchemaVillkor;
   /** Egna samtidighetsblocks status i det här underlaget (05.2-SM-UXF-51). */
   block?: SchemaBlockStatus[];
+  /** Hela serier från organisationen. Ingår inte i schemaläggarens egna block. */
+  svenskaSerier?: { id: string; namn: string; status: 'aktivt' | 'hinder'; text: string; lessons: string[] }[];
   /** Klasser, grupper, ämnen och lärare i underlaget, för egna villkor. Bara här bär svaret appens ID; pass, klasser och lärare i schemat har löpnummer för körningen. */
   resurser: Record<Exclude<SchemaRegelSlag, 'sal'>, SchemaResurs[]>;
   /** Salarnas löpnummer och namn. */
@@ -345,7 +347,7 @@ export type SchemaForslag = {
   /** Tillgängligt vid en ny underlagsläsning. Ska inte användas som medlemsregister. */
   participants?: { emptyClasses: string[]; emptyGroups: { id: string; blockId: string | null }[]; teachingRefs: { classIds: string[]; ref: string }[] };
   members: { pupils: number; groupsWithoutMembers: string[]; classesWithoutPupils: string[]; withoutChoice: { title: string; count: number }[];
-    svenskaPrognoser?: { title: string; forecast: number; known: number }[] };
+    svenskaPrognoser?: { title: string; forecast: number | null; reservedSeats?: number; known: number }[] };
   teachings: SchemaForslagTeaching[]; trims: SchemaTrim[];
   basis: { versionNo: number; status: string } | null;
   status: SchemaStatus; days: { startMin: number; endMin: number }[];
@@ -750,7 +752,9 @@ export function parseSchemaForslag(value: unknown, expected: SchemaForslagReques
   for (const key of ['groupsWithoutMembers', 'classesWithoutPupils', 'withoutChoice'] as const) list(members[key], SCHEMA_LIMITS.lessons);
   if (members.svenskaPrognoser !== undefined) for (const value of list(members.svenskaPrognoser, SCHEMA_LIMITS.lessons)) {
     const row = record(value);
-    text(row.title, 240); int(row.forecast, 1, 999); int(row.known, 0, 1_000_000);
+    text(row.title, 240); int(row.known, 0, 1_000_000);
+    if (row.forecast !== null || row.reservedSeats === undefined) int(row.forecast, 1, 999);
+    if (row.reservedSeats !== undefined) int(row.reservedSeats, 1, 999);
   }
   for (const t of f.teachings) { teaching(t); if (!fordelningRefs.has(t.ref)) bad(); }
   if (f.teachings.some(t => t.perWeek.length !== (time.weekLabels as string[]).length)) bad();
@@ -774,6 +778,13 @@ export function parseSchemaForslag(value: unknown, expected: SchemaForslagReques
     if (l.day !== null) { int(l.day, 0, f.days.length - 1); int(l.startMin, 0, 1440); }
   }
   const linkedLessons = new Set(f.lessons.map(l => l.id));
+  if (f.svenskaSerier !== undefined) for (const raw of list(f.svenskaSerier, SCHEMA_LIMITS.lessons)) {
+    const s = record(raw);
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/iu.test(text(s.id, 36)) || (s.status !== 'aktivt' && s.status !== 'hinder')) bad();
+    text(s.namn, 240); text(s.text, 1500);
+    const ids = list(s.lessons, SCHEMA_LIMITS.lessons).map(id => text(id, 100));
+    if ((s.status === 'aktivt' && ids.length < 2) || new Set(ids).size !== ids.length || ids.some(id => !linkedLessons.has(id))) bad();
+  }
   if (f.elevkvalitet !== undefined) parseElevkvalitet(f.elevkvalitet, linkedLessons, f.resurser);
   if (f.block !== undefined) for (const raw of list(f.block, 50)) {
     const b = record(raw); text(b.id, 20); text(b.namn, 60); text(b.text, 4000);

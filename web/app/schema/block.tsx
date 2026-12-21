@@ -33,6 +33,14 @@ export function Samtidighetsblock({ villkor: v, kalla, disabled, onChange }: { v
   const status = new Map((kalla?.block ?? []).map(s => [s.id, s]));
   return <div className="rounded-lg border border-border bg-card p-4 space-y-3" data-samtidighetsblock>
     <h3 className="font-semibold">Samtidighetsblock</h3>
+    {!!kalla?.svenskaSerier?.length && <section className="space-y-2" aria-label="Gemensam start för Svenska och SvA">
+      <h4 className="font-semibold">Gemensam start för Svenska och SvA</h4>
+      <p className="schema-note">Motsvarande pass kopplas ihop automatiskt. Ändra grupperna i Organisera Svenska/SvA.</p>
+      <ul className="grid gap-2">{kalla.svenskaSerier.map(serie => <li key={serie.id}>
+        <strong>{serie.namn}</strong> <span className={`status-badge ${STATUS[serie.status].ton}`}>{STATUS[serie.status].text}</span>
+        <p>{serie.text}</p>
+      </li>)}</ul>
+    </section>}
     <p className="schema-note">Ett samtidighetsblock lägger utvalda pass ur olika undervisningar med samma start, även utanför valmodulerna. Varje pass behåller sina elever, lärare, sal och minuter. Passen kan sluta olika. En lärare eller elev får inte finnas i två av passen. Ett nytt eller ändrat block kräver ett nytt schemaförslag.</p>
     {block.length > 0 && <ul className="grid gap-2" aria-label="Samtidighetsblock">{block.map(b => {
       const s = status.get(b.id);
